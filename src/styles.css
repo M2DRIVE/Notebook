@@ -150,8 +150,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 
 /* Dialog */
 .dialog-backdrop { position: fixed; z-index: 50; inset: 0; display: grid; place-items: center; padding: 22px; background: rgba(2,3,5,.72); backdrop-filter: blur(8px); }
-.topic-dialog { width: min(480px, 100%); padding: 25px; border: 1px solid rgba(255,255,255,.13); border-radius: 20px; background: #171a1f; box-shadow: 0 32px 90px rgba(0,0,0,.55); }
-.dialog-header { display: flex; align-items: start; justify-content: flex-end; margin: -7px -7px 4px 0; }
+.topic-dialog { position: relative; width: min(480px, 100%); padding: 65px 25px 25px; border: 1px solid rgba(255,255,255,.13); border-radius: 20px; background: #171a1f; box-shadow: 0 32px 90px rgba(0,0,0,.55); }
+.dialog-header { position: absolute; top: 12px; right: 12px; display: flex; align-items: center; justify-content: center; margin: 0; }
 .field-label { display: block; }
 .field-label input { width: 100%; height: 46px; padding: 0 13px; border: 1px solid var(--line); border-radius: 11px; outline: 0; background: #101216; color: white; }
 .color-field { margin: 18px 0 27px; padding: 0; border: 0; }
@@ -195,7 +195,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .card-preview-title { margin: 7px 42px 2px; font-size: 1.12rem; }
   .card-preview-body { margin: 2px 42px 32px; font-size: .94rem; }
   .sticky-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .dialog-actions { align-items: stretch; flex-direction: column-reverse; }.dialog-actions > div { justify-content: flex-end; }.danger-button { align-self: flex-start; }
+  .dialog-backdrop { padding: 14px; }
+  .topic-dialog { padding: 62px 20px 20px; }
+  .dialog-actions { align-items: center; flex-direction: row; gap: 6px; }
+  .dialog-actions > div { min-width: 0; justify-content: flex-end; gap: 4px; }
+  .danger-button, .quiet-button { min-height: 40px; flex: none; gap: 5px; padding-inline: 7px; font-size: .88rem; white-space: nowrap; }
+  .dialog-actions .primary-button { min-height: 40px; flex: none; padding-inline: 12px; font-size: .88rem; white-space: nowrap; }
 }
 
 @media (max-width: 410px) {
