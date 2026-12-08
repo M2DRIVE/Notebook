@@ -5,6 +5,7 @@ import {
   Trash2, Type, X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { CSSProperties, DragEvent, PointerEvent } from "react";
 
 type Topic = { id: number; name: string; color: string; sortOrder: number };
@@ -39,13 +40,25 @@ export default function NotebookApp() {
   const [cardIndex, setCardIndex] = useState(0);
   const [, setSaveState] = useState<"saved" | "saving">("saved");
   const [dragX, setDragX] = useState(0);
-  const [dragY, setDragY] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [swipeOut, setSwipeOut] = useState<-1 | 0 | 1>(0);
+  const [swipeDuration, setSwipeDuration] = useState(280);
   const [titleEditors, setTitleEditors] = useState<number[]>([]);
   const [draggedTopicId, setDraggedTopicId] = useState<number | null>(null);
   const [topicDropTarget, setTopicDropTarget] = useState<number | null>(null);
   const dragStart = useRef({ x: 0, y: 0, time: 0 });
+  const dragXRef = useRef(0);
+  const cardDragActive = useRef(false);
+  const cardGestureAxis = useRef<"pending" | "horizontal" | "vertical">("pending");
+  const cardTouchMoveBlocker = useRef<((event: TouchEvent) => void) | null>(null);
+  const lockedCardBody = useRef<{
+    element: HTMLTextAreaElement;
+    scrollTop: number;
+    overflowY: string;
+    touchAction: string;
+  } | null>(null);
+  const cardElements = useRef(new Map<number, HTMLElement>());
+  const runningCardAnimations = useRef<Animation[]>([]);
   const topicPointerDrag = useRef<{
     pointerId: number;
     sourceId: number;
@@ -76,7 +89,10 @@ export default function NotebookApp() {
     const pendingTimers = timers.current;
     return () => {
       pendingTimers.forEach(clearTimeout);
+      runningCardAnimations.current.forEach((animation) => animation.cancel());
+      runningCardAnimations.current = [];
       if (topicTouchMoveBlocker.current) document.removeEventListener("touchmove", topicTouchMoveBlocker.current);
+      if (cardTouchMoveBlocker.current) document.removeEventListener("touchmove", cardTouchMoveBlocker.current);
     };
   }, [load]);
 
@@ -354,34 +370,231 @@ export default function NotebookApp() {
     } catch { setError("The notecard could not be deleted."); }
   }
 
-  function changeCard(direction: -1 | 1, fromDrag = false) {
+  function changeCard(direction: -1 | 1, fromDrag = false, duration = 280) {
     if (swipeOut || (dragging && !fromDrag)) return;
-    if (topicCards.length < 2) { setDragX(0); setDragY(0); return; }
+    if (topicCards.length < 2) { dragXRef.current = 0; setDragX(0); return; }
     const target = (cardIndex + direction + topicCards.length) % topicCards.length;
+    const currentCard = topicCards[cardIndex];
+    const targetCard = topicCards[target];
+    const outgoing = cardElements.current.get(currentCard.id);
+    const incoming = cardElements.current.get(targetCard.id);
+    if (!outgoing || !incoming) {
+      setCardIndex(target);
+      dragXRef.current = 0;
+      setDragX(0);
+      return;
+    }
+
+    runningCardAnimations.current.forEach((animation) => animation.cancel());
+    const outgoingStyle = getComputedStyle(outgoing);
+    const incomingStyle = getComputedStyle(incoming);
+    const outgoingBody = outgoing.querySelector<HTMLTextAreaElement>(".card-body");
+    const needsSwipeClone = Boolean(outgoingBody && outgoingBody.scrollHeight > outgoingBody.clientHeight + 1);
+    let outgoingClone: HTMLElement | null = null;
+    let outgoingVisual = outgoing;
+    if (needsSwipeClone) {
+      outgoingClone = outgoing.cloneNode(true) as HTMLElement;
+      outgoingClone.setAttribute("aria-hidden", "true");
+      outgoingClone.style.pointerEvents = "none";
+      outgoingClone.style.transition = "none";
+      outgoingClone.style.transform = outgoingStyle.transform;
+      outgoingClone.style.opacity = outgoingStyle.opacity;
+      outgoingClone.style.zIndex = "10";
+      const sourceFields = outgoing.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea");
+      const clonedFields = outgoingClone.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea");
+      sourceFields.forEach((field, index) => {
+        const clone = clonedFields[index];
+        if (!clone) return;
+        clone.value = field.value;
+        clone.scrollTop = field.scrollTop;
+        clone.scrollLeft = field.scrollLeft;
+        clone.tabIndex = -1;
+      });
+      outgoing.parentElement?.appendChild(outgoingClone);
+      void outgoingClone.offsetWidth;
+      outgoing.style.transition = "none";
+      outgoing.style.opacity = "0";
+      outgoingVisual = outgoingClone;
+    }
+    const secondCard = topicCards[(target + direction + topicCards.length) % topicCards.length];
+    const thirdCard = topicCards[(target + direction * 2 + topicCards.length) % topicCards.length];
+    const secondLayer = cardElements.current.get(secondCard.id);
+    const thirdLayer = cardElements.current.get(thirdCard.id);
+    const travel = Math.max(window.innerWidth, outgoing.getBoundingClientRect().width * 1.35);
+    const endX = direction === 1 ? -travel : travel;
+    const easing = "cubic-bezier(.2,.76,.24,1)";
+    const outgoingAnimation = outgoingVisual.animate([
+      { transform: outgoingStyle.transform, opacity: Number(outgoingStyle.opacity) },
+      { transform: `translate3d(${endX}px, 0, 0) rotate(${direction === 1 ? -13 : 13}deg)`, opacity: 0 },
+    ], { duration, easing, fill: "both" });
+    const incomingAnimation = incoming.animate([
+      { transform: incomingStyle.transform, opacity: Number(incomingStyle.opacity) },
+      { transform: "translate3d(0, 0, 0) scale(1) rotate(0deg)", opacity: 1 },
+    ], { duration, easing, fill: "both" });
+    const layerAnimations: Animation[] = [];
+    if (secondLayer && secondLayer !== outgoing && secondLayer !== incoming) {
+      const style = getComputedStyle(secondLayer);
+      layerAnimations.push(secondLayer.animate([
+        { transform: style.transform, opacity: Number(style.opacity) },
+        { transform: "translate3d(15px, 14px, 0) scale(.96) rotate(1deg)", opacity: .66 },
+      ], { duration, easing, fill: "both" }));
+    }
+    if (thirdLayer && thirdLayer !== outgoing && thirdLayer !== incoming && thirdLayer !== secondLayer) {
+      const style = getComputedStyle(thirdLayer);
+      layerAnimations.push(thirdLayer.animate([
+        { transform: style.transform, opacity: Number(style.opacity) },
+        { transform: "translate3d(26px, 27px, 0) scale(.92) rotate(2deg)", opacity: .34 },
+      ], { duration, easing, fill: "both" }));
+    }
+    const animations = [outgoingAnimation, incomingAnimation, ...layerAnimations];
+    runningCardAnimations.current = animations;
+    setSwipeDuration(duration);
     setSwipeOut(direction);
-    window.setTimeout(() => { setCardIndex(target); setSwipeOut(0); setDragX(0); setDragY(0); }, 340);
+    void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
+      if (runningCardAnimations.current !== animations) return;
+      const shiftedLayers = [secondLayer, thirdLayer].filter((element): element is HTMLElement => Boolean(element && element !== outgoing && element !== incoming));
+      const participants = [...new Set([incoming, outgoing, ...shiftedLayers])];
+      participants.forEach((element) => { element.style.transition = "none"; });
+      incoming.style.transform = "translate3d(0, 0, 0) scale(1) rotate(0deg)";
+      incoming.style.opacity = "1";
+      if (!outgoingClone) {
+        outgoing.style.transform = `translate3d(${endX}px, 0, 0) rotate(${direction === 1 ? -13 : 13}deg)`;
+        outgoing.style.opacity = "0";
+      }
+      if (secondLayer && secondLayer !== outgoing && secondLayer !== incoming) {
+        secondLayer.style.transform = "translate3d(15px, 14px, 0) scale(.96) rotate(1deg)";
+        secondLayer.style.opacity = ".66";
+      }
+      if (thirdLayer && thirdLayer !== outgoing && thirdLayer !== incoming && thirdLayer !== secondLayer) {
+        thirdLayer.style.transform = "translate3d(26px, 27px, 0) scale(.92) rotate(2deg)";
+        thirdLayer.style.opacity = ".34";
+      }
+      animations.forEach((animation) => animation.cancel());
+      flushSync(() => {
+        setCardIndex(target);
+        setSwipeOut(0);
+        dragXRef.current = 0;
+        setDragX(0);
+        setSwipeDuration(280);
+      });
+      outgoingClone?.remove();
+      incoming.style.removeProperty("transform");
+      incoming.style.removeProperty("opacity");
+      outgoing.style.removeProperty("transform");
+      shiftedLayers.forEach((element) => {
+        element.style.removeProperty("transform");
+        element.style.removeProperty("opacity");
+      });
+      void incoming.offsetWidth;
+      void outgoing.offsetWidth;
+      requestAnimationFrame(() => {
+        incoming.style.removeProperty("transition");
+        shiftedLayers.forEach((element) => element.style.removeProperty("transition"));
+        outgoing.style.transition = "opacity 100ms ease-out";
+        void outgoing.offsetWidth;
+        outgoing.style.removeProperty("opacity");
+        window.setTimeout(() => outgoing.style.removeProperty("transition"), 110);
+      });
+      runningCardAnimations.current = [];
+    });
   }
 
-  function onDragStart(event: PointerEvent<HTMLButtonElement>) {
+  function onDragStart(event: PointerEvent<HTMLElement>) {
+    if (swipeOut) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     dragStart.current = { x: event.clientX, y: event.clientY, time: performance.now() };
+    dragXRef.current = 0;
+    cardDragActive.current = true;
+    cardGestureAxis.current = "pending";
+    cardTouchMoveBlocker.current = (touchEvent) => {
+      if (!cardDragActive.current || cardGestureAxis.current !== "horizontal") return;
+      touchEvent.preventDefault();
+      if (lockedCardBody.current) lockedCardBody.current.element.scrollTop = lockedCardBody.current.scrollTop;
+    };
+    document.addEventListener("touchmove", cardTouchMoveBlocker.current, { passive: false });
     setDragging(true);
   }
 
-  function onDragMove(event: PointerEvent<HTMLButtonElement>) {
-    if (!dragging) return;
-    setDragX(Math.max(-280, Math.min(280, event.clientX - dragStart.current.x)));
-    setDragY(Math.max(-70, Math.min(70, event.clientY - dragStart.current.y)));
+  function unlockCardScroll() {
+    if (cardTouchMoveBlocker.current) {
+      document.removeEventListener("touchmove", cardTouchMoveBlocker.current);
+      cardTouchMoveBlocker.current = null;
+    }
+    if (lockedCardBody.current) {
+      const { element, scrollTop, overflowY, touchAction } = lockedCardBody.current;
+      element.style.overflowY = overflowY;
+      element.style.touchAction = touchAction;
+      element.scrollTop = scrollTop;
+      lockedCardBody.current = null;
+    }
   }
 
-  function onDragEnd(event: PointerEvent<HTMLButtonElement>) {
-    if (!dragging) return;
-    event.currentTarget.releasePointerCapture(event.pointerId);
+  function onDragMove(event: PointerEvent<HTMLElement>) {
+    if (!cardDragActive.current) return;
+    const dx = event.clientX - dragStart.current.x;
+    const dy = event.clientY - dragStart.current.y;
+    if (cardGestureAxis.current === "pending") {
+      if (Math.hypot(dx, dy) < 8) return;
+      cardGestureAxis.current = Math.abs(dx) > Math.abs(dy) ? "horizontal" : "vertical";
+      if (cardGestureAxis.current === "vertical") {
+        cardDragActive.current = false;
+        unlockCardScroll();
+        setDragging(false);
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+        return;
+      }
+      const body = event.currentTarget.querySelector<HTMLTextAreaElement>(".card-body");
+      if (body) {
+        lockedCardBody.current = {
+          element: body,
+          scrollTop: body.scrollTop,
+          overflowY: body.style.overflowY,
+          touchAction: body.style.touchAction,
+        };
+        body.style.overflowY = "hidden";
+        body.style.touchAction = "none";
+      }
+    }
+    if (cardGestureAxis.current !== "horizontal") return;
+    event.preventDefault();
+    const nextX = Math.max(-280, Math.min(280, dx));
+    dragXRef.current = nextX;
+    setDragX(nextX);
+  }
+
+  function onDragEnd(event: PointerEvent<HTMLElement>) {
+    if (!cardDragActive.current) return;
+    cardDragActive.current = false;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     setDragging(false);
-    const flick = performance.now() - dragStart.current.time < 240 && Math.abs(dragX) > 38;
-    if (dragX < -76 || (flick && dragX < 0)) changeCard(1, true);
-    else if (dragX > 76 || (flick && dragX > 0)) changeCard(-1, true);
-    else { setDragX(0); setDragY(0); }
+    const currentX = dragXRef.current;
+    const elapsed = Math.max(1, performance.now() - dragStart.current.time);
+    const speed = Math.abs(currentX) / elapsed;
+    const finishDuration = speed >= 0.8 ? 220 : speed <= 0.25 ? 360 : Math.round(360 - ((speed - 0.25) / 0.55) * 140);
+    const flick = elapsed < 240 && Math.abs(currentX) > 38;
+    if (currentX < -76 || (flick && currentX < 0)) {
+      changeCard(1, true, finishDuration);
+      unlockCardScroll();
+    } else if (currentX > 76 || (flick && currentX > 0)) {
+      changeCard(-1, true, finishDuration);
+      unlockCardScroll();
+    } else {
+      unlockCardScroll();
+      dragXRef.current = 0;
+      setSwipeDuration(240);
+      setDragX(0);
+    }
+  }
+
+  function onDragCancel(event: PointerEvent<HTMLElement>) {
+    if (!cardDragActive.current) return;
+    cardDragActive.current = false;
+    unlockCardScroll();
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    setDragging(false);
+    dragXRef.current = 0;
+    setSwipeDuration(240);
+    setDragX(0);
   }
 
   if (loading) return <main className="loading-screen"><NotebookLogo /><p>Opening Notebook…</p></main>;
@@ -412,9 +625,9 @@ export default function NotebookApp() {
     );
   }
 
-  const stackDirection = swipeOut === -1 ? -1 : 1;
+  const stackDirection = swipeOut === -1 || (!swipeOut && dragging && dragX > 0) ? -1 : 1;
   const visibleCards = Array.from(
-    { length: Math.min(3, topicCards.length) },
+    { length: Math.min(4, topicCards.length) },
     (_, depth) => topicCards[(cardIndex + depth * stackDirection + topicCards.length) % topicCards.length],
   );
   const dragProgress = Math.min(Math.abs(dragX) / 180, 1);
@@ -436,10 +649,10 @@ export default function NotebookApp() {
             {topicCards.length > 0 && <button className="section-add notecard-add" onClick={createCard} aria-label="Create notecard"><Plus size={18} /></button>}
             {topicCards.length ? (
               <div className="deck-wrap">
-                <div className={`card-deck ${swipeOut ? "is-swiping" : ""} ${dragging ? "is-dragging" : ""}`}>
+                <div className={`card-deck ${swipeOut ? "is-swiping" : ""} ${dragging ? "is-dragging" : ""}`} style={{ "--swipe-duration": `${swipeDuration}ms` } as CSSProperties}>
                   {visibleCards.map((card, depth) => (
-                    <article key={card.id} className={`note-card depth-${depth} ${swipeOut && depth === 1 ? "promoting" : ""} ${swipeOut === 1 && depth === 0 ? "leave-left" : ""} ${swipeOut === -1 && depth === 0 ? "leave-right" : ""}`} style={depth === 0 && !swipeOut ? { transform: `translate3d(${dragX}px, ${dragY}px, 0) rotate(${dragX / 22}deg)` } : depth === 1 && dragging ? { transform: `translate3d(${28 * (1 - dragProgress)}px, ${20 * (1 - dragProgress)}px, 0) scale(${0.945 + 0.055 * dragProgress})`, opacity: 0.66 + 0.34 * dragProgress } : undefined}>
-                      {depth === 0 ? <><div className="card-toolbar"><button className="drag-handle" aria-label="Drag to change notecard" onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragEnd}><GripHorizontal size={21} /></button><div className="card-tools">{!card.title && !titleEditors.includes(card.id) && <button aria-label="Add title" onClick={() => setTitleEditors((current) => [...current, card.id])}><Type size={17} /></button>}<button className="card-delete" aria-label="Delete notecard" onClick={() => deleteCard(card.id)}><Trash2 size={17} /></button></div></div>{(card.title || titleEditors.includes(card.id)) && <input className="card-title" aria-label="Notecard title" value={card.title} onChange={(event) => updateCard(card.id, { title: event.target.value })} onBlur={() => { if (!card.title.trim()) setTitleEditors((current) => current.filter((id) => id !== card.id)); }} />}<textarea className="card-body" aria-label="Notecard text" value={card.content} onChange={(event) => updateCard(card.id, { content: event.target.value })} /></> : <div className={`card-preview ${card.title ? "has-title" : ""}`} aria-hidden="true">{card.title && <div className="card-preview-title">{card.title}</div>}<div className="card-preview-body">{card.content}</div></div>}
+                    <article ref={(element) => { if (element) cardElements.current.set(card.id, element); else cardElements.current.delete(card.id); }} key={card.id} className={`note-card depth-${depth}`} style={depth === 0 && !swipeOut ? { transform: `translate3d(${dragX}px, 0, 0) rotate(${dragX / 22}deg)` } : depth === 1 && dragging ? { transform: `translate3d(${15 * (1 - dragProgress)}px, ${14 * (1 - dragProgress)}px, 0) scale(${0.96 + 0.04 * dragProgress}) rotate(${1 - dragProgress}deg)`, opacity: 0.66 + 0.34 * dragProgress } : undefined} onPointerDown={depth === 0 ? (event) => { if (event.pointerType !== "mouse" && !(event.target as HTMLElement).closest("button")) onDragStart(event); } : undefined} onPointerMove={depth === 0 ? onDragMove : undefined} onPointerUp={depth === 0 ? onDragEnd : undefined} onPointerCancel={depth === 0 ? onDragCancel : undefined}>
+                      {depth === 0 ? <><div className="card-toolbar"><button className="drag-handle" aria-label="Drag to change notecard" onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragCancel}><GripHorizontal size={21} /></button><div className="card-tools">{!card.title && !titleEditors.includes(card.id) && <button aria-label="Add title" onClick={() => setTitleEditors((current) => [...current, card.id])}><Type size={17} /></button>}<button className="card-delete" aria-label="Delete notecard" onClick={() => deleteCard(card.id)}><Trash2 size={17} /></button></div></div>{(card.title || titleEditors.includes(card.id)) && <input className="card-title" aria-label="Notecard title" value={card.title} onChange={(event) => updateCard(card.id, { title: event.target.value })} onBlur={() => { if (!card.title.trim()) setTitleEditors((current) => current.filter((id) => id !== card.id)); }} />}<textarea className="card-body" aria-label="Notecard text" value={card.content} onChange={(event) => updateCard(card.id, { content: event.target.value })} /></> : <><div className="card-toolbar preview-toolbar" aria-hidden="true" />{card.title && <input className="card-title" aria-label="" aria-hidden="true" tabIndex={-1} readOnly value={card.title} />}<textarea className="card-body" aria-label="" aria-hidden="true" tabIndex={-1} readOnly value={card.content} /></>}
                     </article>
                   ))}
                 </div>
