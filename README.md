@@ -1,4 +1,4 @@
-# Notebook
+<h1><img src="public/notebook-icon-v3.svg" width="40" height="40" align="absmiddle" alt="Notebook icon">&nbsp;Notebook</h1>
 
 A private, installable notebook built with React, Cloudflare Workers, and Cloudflare D1. It runs independently of ChatGPT or OpenAI and synchronizes notes between devices through one Cloudflare-hosted database.
 
