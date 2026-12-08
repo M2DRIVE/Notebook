@@ -127,12 +127,14 @@ export default function NotebookApp() {
         card.querySelectorAll<HTMLTextAreaElement>(".card-body").forEach(fitCardBody);
       });
     };
-    const frame = requestAnimationFrame(resizeBodies);
-    const timeout = window.setTimeout(resizeBodies, 380);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.clearTimeout(timeout);
+    const startedAt = performance.now();
+    let frame = 0;
+    const followTransition = () => {
+      resizeBodies();
+      if (performance.now() - startedAt < 430) frame = requestAnimationFrame(followTransition);
     };
+    frame = requestAnimationFrame(followTransition);
+    return () => cancelAnimationFrame(frame);
   }, [writingCardId, writingExpanded]);
 
   useEffect(() => {
@@ -145,6 +147,22 @@ export default function NotebookApp() {
     };
     document.addEventListener("pointerdown", closeFromOutside);
     return () => document.removeEventListener("pointerdown", closeFromOutside);
+  }, [writingCardId, writingExpanded]);
+
+  useEffect(() => {
+    if (!writingExpanded || writingCardId === null) return;
+    const exitWithEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      keepWritingAfterBlur.current = false;
+      const activeElement = document.activeElement;
+      if (activeElement instanceof HTMLElement && activeElement.matches(".card-title, .card-body")) {
+        activeElement.blur();
+      }
+      closeCardWriting(writingCardId);
+    };
+    document.addEventListener("keydown", exitWithEscape);
+    return () => document.removeEventListener("keydown", exitWithEscape);
   }, [writingCardId, writingExpanded]);
 
   function queueSave(key: string, action: string, payload: Record<string, unknown>) {
@@ -673,10 +691,11 @@ export default function NotebookApp() {
     writingTransitionTimer.current = setTimeout(() => {
       setWritingCardId((current) => current === cardId ? null : current);
       writingTransitionTimer.current = null;
-    }, 380);
+    }, 430);
   }
 
   function placeCaretAtEnd(field: HTMLInputElement | HTMLTextAreaElement) {
+    if (!window.matchMedia("(max-width: 760px)").matches) return;
     requestAnimationFrame(() => {
       const end = field.value.length;
       field.setSelectionRange(end, end);
@@ -686,10 +705,14 @@ export default function NotebookApp() {
     });
   }
 
-  function startCardFieldGesture(event: PointerEvent<HTMLInputElement | HTMLTextAreaElement>) {
+  function startCardFieldGesture(event: PointerEvent<HTMLInputElement | HTMLTextAreaElement>, cardId: number) {
     if (writingActive) return;
-    event.preventDefault();
     event.stopPropagation();
+    if (event.pointerType === "mouse") {
+      beginCardWriting(cardId);
+      return;
+    }
+    event.preventDefault();
     onDragStart(event);
   }
 
@@ -846,7 +869,6 @@ export default function NotebookApp() {
         {error && <div className="error-banner workspace-error">{error}<button onClick={() => setError("")}><X size={16} /></button></div>}
         <div className={`workspace-grid ${writingMode ? "is-writing" : ""}`}>
           <section className="notecard-section">
-            {topicCards.length > 0 && <button className="section-add notecard-add" onClick={createCard} aria-label="Create notecard"><Plus size={18} /></button>}
             {topicCards.length ? (
               <div className={`deck-wrap ${writingMode ? "is-writing" : ""}`}>
                 <div className={`card-deck ${swipeOut ? "is-swiping" : ""} ${dragging ? "is-dragging" : ""} ${writingMode ? "is-writing" : ""}`} style={{ "--swipe-duration": `${swipeDuration}ms` } as CSSProperties}>
@@ -855,12 +877,13 @@ export default function NotebookApp() {
                       {depth === 0 && writingMode && <><span className="writing-margin-zone writing-margin-left" aria-hidden="true" onPointerDown={dismissKeyboardFromWritingMargin} /><span className="writing-margin-zone writing-margin-right" aria-hidden="true" onPointerDown={dismissKeyboardFromWritingMargin} /><span className="writing-top-gesture" aria-hidden="true" onPointerDown={startWritingExitGesture} onPointerMove={handleWritingMarginPointerMove} onPointerUp={(event) => finishWritingMarginGesture(event, card.id)} onPointerCancel={cancelWritingMarginGesture} /></>}
                       {depth === 0 ? <>
                         <div className="card-toolbar"><button className="drag-handle" aria-label="Drag to change notecard" onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragCancel}><GripHorizontal size={21} /></button><div className="card-tools">{!card.title && !titleEditors.includes(card.id) && <button aria-label="Add title" onClick={() => setTitleEditors((current) => [...current, card.id])}><Type size={17} /></button>}<button className="card-delete" aria-label="Delete notecard" onClick={() => deleteCard(card.id)}><Trash2 size={17} /></button></div></div>
-                        {(card.title || titleEditors.includes(card.id)) && <input className="card-title" aria-label="Notecard title" value={card.title} onPointerDown={startCardFieldGesture} onPointerMove={moveCardFieldGesture} onPointerUp={(event) => finishCardFieldGesture(event, card.id)} onPointerCancel={cancelCardFieldGesture} onFocus={(event) => placeCaretAtEnd(event.currentTarget)} onClick={(event) => { if (!writingActive) placeCaretAtEnd(event.currentTarget); }} onChange={(event) => updateCard(card.id, { title: event.target.value })} onBlur={() => { if (!card.title.trim()) setTitleEditors((current) => current.filter((id) => id !== card.id)); finishCardWriting(card.id); }} />}
-                        <div className="card-body-scroll"><textarea ref={(element) => { if (element) fitCardBody(element); }} className="card-body" aria-label="Notecard text" value={card.content} onPointerDown={startCardFieldGesture} onPointerMove={moveCardFieldGesture} onPointerUp={(event) => finishCardFieldGesture(event, card.id)} onPointerCancel={cancelCardFieldGesture} onFocus={(event) => placeCaretAtEnd(event.currentTarget)} onClick={(event) => { if (!writingActive) placeCaretAtEnd(event.currentTarget); }} onBlur={() => finishCardWriting(card.id)} onInput={(event) => fitCardBody(event.currentTarget)} onChange={(event) => updateCard(card.id, { content: event.target.value })} /></div>
+                        {(card.title || titleEditors.includes(card.id)) && <input className="card-title" aria-label="Notecard title" value={card.title} onPointerDown={(event) => startCardFieldGesture(event, card.id)} onPointerMove={moveCardFieldGesture} onPointerUp={(event) => finishCardFieldGesture(event, card.id)} onPointerCancel={cancelCardFieldGesture} onFocus={(event) => placeCaretAtEnd(event.currentTarget)} onClick={(event) => { if (!writingActive) placeCaretAtEnd(event.currentTarget); }} onChange={(event) => updateCard(card.id, { title: event.target.value })} onBlur={() => { if (!card.title.trim()) setTitleEditors((current) => current.filter((id) => id !== card.id)); finishCardWriting(card.id); }} />}
+                        <div className="card-body-scroll"><textarea ref={(element) => { if (element) fitCardBody(element); }} className="card-body" aria-label="Notecard text" value={card.content} onPointerDown={(event) => startCardFieldGesture(event, card.id)} onPointerMove={moveCardFieldGesture} onPointerUp={(event) => finishCardFieldGesture(event, card.id)} onPointerCancel={cancelCardFieldGesture} onFocus={(event) => placeCaretAtEnd(event.currentTarget)} onClick={(event) => { if (!writingActive) placeCaretAtEnd(event.currentTarget); }} onBlur={() => finishCardWriting(card.id)} onInput={(event) => fitCardBody(event.currentTarget)} onChange={(event) => updateCard(card.id, { content: event.target.value })} /></div>
                       </> : <><div className="card-toolbar preview-toolbar" aria-hidden="true" />{card.title && <input className="card-title" aria-label="" aria-hidden="true" tabIndex={-1} readOnly value={card.title} />}<div className="card-body-scroll"><textarea ref={(element) => { if (element) fitCardBody(element); }} className="card-body" aria-label="" aria-hidden="true" tabIndex={-1} readOnly value={card.content} /></div></>}
                     </article>
                   ))}
                 </div>
+                <button className="section-add notecard-add" onClick={createCard} aria-label="Create notecard"><Plus size={18} /></button>
               </div>
             ) : <button className="section-empty notecard-empty" onClick={createCard} aria-label="Create notecard"><Plus size={27} /></button>}
           </section>
