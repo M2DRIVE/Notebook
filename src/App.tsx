@@ -52,7 +52,7 @@ export default function NotebookApp() {
   const cardGestureAxis = useRef<"pending" | "horizontal" | "vertical">("pending");
   const cardTouchMoveBlocker = useRef<((event: TouchEvent) => void) | null>(null);
   const lockedCardBody = useRef<{
-    element: HTMLTextAreaElement;
+    element: HTMLElement;
     scrollTop: number;
     overflowY: string;
     touchAction: string;
@@ -388,7 +388,7 @@ export default function NotebookApp() {
     runningCardAnimations.current.forEach((animation) => animation.cancel());
     const outgoingStyle = getComputedStyle(outgoing);
     const incomingStyle = getComputedStyle(incoming);
-    const outgoingBody = outgoing.querySelector<HTMLTextAreaElement>(".card-body");
+    const outgoingBody = outgoing.querySelector<HTMLElement>(".card-body-scroll");
     const needsSwipeClone = Boolean(outgoingBody && outgoingBody.scrollHeight > outgoingBody.clientHeight + 1);
     let outgoingClone: HTMLElement | null = null;
     let outgoingVisual = outgoing;
@@ -411,6 +411,11 @@ export default function NotebookApp() {
         clone.tabIndex = -1;
       });
       outgoing.parentElement?.appendChild(outgoingClone);
+      const sourceScrollers = outgoing.querySelectorAll<HTMLElement>(".card-body-scroll");
+      const clonedScrollers = outgoingClone.querySelectorAll<HTMLElement>(".card-body-scroll");
+      sourceScrollers.forEach((scroller, index) => {
+        if (clonedScrollers[index]) clonedScrollers[index].scrollTop = scroller.scrollTop;
+      });
       void outgoingClone.offsetWidth;
       outgoing.style.transition = "none";
       outgoing.style.opacity = "0";
@@ -543,7 +548,7 @@ export default function NotebookApp() {
         if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
         return;
       }
-      const body = event.currentTarget.querySelector<HTMLTextAreaElement>(".card-body");
+      const body = event.currentTarget.querySelector<HTMLElement>(".card-body-scroll");
       if (body) {
         lockedCardBody.current = {
           element: body,
@@ -595,6 +600,15 @@ export default function NotebookApp() {
     dragXRef.current = 0;
     setSwipeDuration(240);
     setDragX(0);
+  }
+
+  function fitCardBody(textarea: HTMLTextAreaElement) {
+    const scroller = textarea.parentElement;
+    if (!scroller) return;
+    const scrollTop = scroller.scrollTop;
+    textarea.style.height = "0px";
+    textarea.style.height = `${Math.max(scroller.clientHeight, textarea.scrollHeight)}px`;
+    scroller.scrollTop = scrollTop;
   }
 
   if (loading) return <main className="loading-screen"><NotebookLogo /><p>Opening Notebook…</p></main>;
@@ -652,7 +666,7 @@ export default function NotebookApp() {
                 <div className={`card-deck ${swipeOut ? "is-swiping" : ""} ${dragging ? "is-dragging" : ""}`} style={{ "--swipe-duration": `${swipeDuration}ms` } as CSSProperties}>
                   {visibleCards.map((card, depth) => (
                     <article ref={(element) => { if (element) cardElements.current.set(card.id, element); else cardElements.current.delete(card.id); }} key={card.id} className={`note-card depth-${depth}`} style={depth === 0 && !swipeOut ? { transform: `translate3d(${dragX}px, 0, 0) rotate(${dragX / 22}deg)` } : depth === 1 && dragging ? { transform: `translate3d(${15 * (1 - dragProgress)}px, ${14 * (1 - dragProgress)}px, 0) scale(${0.96 + 0.04 * dragProgress}) rotate(${1 - dragProgress}deg)`, opacity: 0.66 + 0.34 * dragProgress } : undefined} onPointerDown={depth === 0 ? (event) => { if (event.pointerType !== "mouse" && !(event.target as HTMLElement).closest("button")) onDragStart(event); } : undefined} onPointerMove={depth === 0 ? onDragMove : undefined} onPointerUp={depth === 0 ? onDragEnd : undefined} onPointerCancel={depth === 0 ? onDragCancel : undefined}>
-                      {depth === 0 ? <><div className="card-toolbar"><button className="drag-handle" aria-label="Drag to change notecard" onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragCancel}><GripHorizontal size={21} /></button><div className="card-tools">{!card.title && !titleEditors.includes(card.id) && <button aria-label="Add title" onClick={() => setTitleEditors((current) => [...current, card.id])}><Type size={17} /></button>}<button className="card-delete" aria-label="Delete notecard" onClick={() => deleteCard(card.id)}><Trash2 size={17} /></button></div></div>{(card.title || titleEditors.includes(card.id)) && <input className="card-title" aria-label="Notecard title" value={card.title} onChange={(event) => updateCard(card.id, { title: event.target.value })} onBlur={() => { if (!card.title.trim()) setTitleEditors((current) => current.filter((id) => id !== card.id)); }} />}<textarea className="card-body" aria-label="Notecard text" value={card.content} onChange={(event) => updateCard(card.id, { content: event.target.value })} /></> : <><div className="card-toolbar preview-toolbar" aria-hidden="true" />{card.title && <input className="card-title" aria-label="" aria-hidden="true" tabIndex={-1} readOnly value={card.title} />}<textarea className="card-body" aria-label="" aria-hidden="true" tabIndex={-1} readOnly value={card.content} /></>}
+                      {depth === 0 ? <><div className="card-toolbar"><button className="drag-handle" aria-label="Drag to change notecard" onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragCancel}><GripHorizontal size={21} /></button><div className="card-tools">{!card.title && !titleEditors.includes(card.id) && <button aria-label="Add title" onClick={() => setTitleEditors((current) => [...current, card.id])}><Type size={17} /></button>}<button className="card-delete" aria-label="Delete notecard" onClick={() => deleteCard(card.id)}><Trash2 size={17} /></button></div></div>{(card.title || titleEditors.includes(card.id)) && <input className="card-title" aria-label="Notecard title" value={card.title} onChange={(event) => updateCard(card.id, { title: event.target.value })} onBlur={() => { if (!card.title.trim()) setTitleEditors((current) => current.filter((id) => id !== card.id)); }} />}<div className="card-body-scroll"><textarea ref={(element) => { if (element) fitCardBody(element); }} className="card-body" aria-label="Notecard text" value={card.content} onInput={(event) => fitCardBody(event.currentTarget)} onChange={(event) => updateCard(card.id, { content: event.target.value })} /></div></> : <><div className="card-toolbar preview-toolbar" aria-hidden="true" />{card.title && <input className="card-title" aria-label="" aria-hidden="true" tabIndex={-1} readOnly value={card.title} />}<div className="card-body-scroll"><textarea ref={(element) => { if (element) fitCardBody(element); }} className="card-body" aria-label="" aria-hidden="true" tabIndex={-1} readOnly value={card.content} /></div></>}
                     </article>
                   ))}
                 </div>

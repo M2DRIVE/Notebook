@@ -125,12 +125,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .card-delete { width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: #69707b; cursor: pointer; }
 .card-delete:hover { background: rgba(242,107,91,.08); color: #f08174; }
 .card-title { height: 38px; margin: 7px 58px 2px; padding: 0; border: 0; outline: 0; background: transparent; color: #f2f0e9; font-size: 1.2rem; font-weight: 650; line-height: 38px; letter-spacing: -.02em; }
-.card-body { flex: 1; margin: 2px 18px 40px; padding: 0 40px; resize: none; border: 0; outline: 0; background-color: transparent; background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 31px, rgba(137,157,179,.16) 31px, rgba(137,157,179,.16) 32px); background-position: center 0; background-size: calc(100% - 80px) 32px; background-repeat: repeat-y; background-attachment: local; color: #d1d0ca; font-size: 1rem; line-height: 32px; scrollbar-width: thin; scrollbar-color: #555b64 transparent; }
+.card-body-scroll { flex: 1; min-height: 0; margin: 2px 18px 40px; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: auto; -webkit-overflow-scrolling: touch; scrollbar-width: thin; scrollbar-color: #555b64 transparent; }
+.card-body { display: block; width: 100%; min-height: 100%; padding: 0 40px; resize: none; overflow: hidden; box-sizing: border-box; border: 0; outline: 0; background-color: transparent; background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 31px, rgba(137,157,179,.16) 31px, rgba(137,157,179,.16) 32px); background-position: center 0; background-size: calc(100% - 80px) 32px; background-repeat: repeat-y; color: #d1d0ca; font-size: 1rem; line-height: 32px; }
 .card-title:focus, .card-title:focus-visible, .card-body:focus, .card-body:focus-visible { outline: 0; box-shadow: none; }
-.card-body::-webkit-scrollbar { width: 7px; }
-.card-body::-webkit-scrollbar-track { background: transparent; }
-.card-body::-webkit-scrollbar-thumb { border-radius: 99px; background: #555b64; }
-.card-body::-webkit-scrollbar-thumb:hover { background: #6b727d; }
+.card-body-scroll::-webkit-scrollbar { width: 7px; }
+.card-body-scroll::-webkit-scrollbar-track { background: transparent; }
+.card-body-scroll::-webkit-scrollbar-thumb { border-radius: 99px; background: #555b64; }
+.card-body-scroll::-webkit-scrollbar-thumb:hover { background: #6b727d; }
 .card-preview { height: 100%; display: flex; flex-direction: column; padding-top: 50px; overflow: hidden; pointer-events: none; }
 .card-preview-title { height: 38px; flex: none; margin: 7px 58px 2px; overflow: hidden; color: #f2f0e9; font-size: 1.2rem; font-weight: 650; line-height: 38px; letter-spacing: -.02em; white-space: nowrap; text-overflow: ellipsis; }
 .card-preview-body { flex: 1; margin: 2px 58px 40px; overflow: hidden; background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 31px, rgba(137,157,179,.16) 31px, rgba(137,157,179,.16) 32px); background-position: center 0; background-size: calc(100% - 7px) 32px; background-repeat: repeat-y; color: #d1d0ca; font-size: 1rem; line-height: 32px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -197,9 +198,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .card-toolbar { justify-content: flex-end; }
   .drag-handle { display: none; }
   .card-title { margin: 7px 42px 2px; font-size: 1.12rem; }
-  .card-body { margin: 2px 14px 32px; padding: 0 34px; background-position: center 0; background-size: calc(100% - 68px) 32px; font-size: .94rem; }
+  .card-body-scroll { margin: 2px 14px 32px; }
+  .card-body { padding: 0 34px; background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 21px, rgba(137,157,179,.16) 21px, rgba(137,157,179,.16) 22px); background-position: center 0; background-size: calc(100% - 68px) 22px; font-size: 1rem; line-height: 22px; }
   .card-preview-title { margin: 7px 42px 2px; font-size: 1.12rem; }
-  .card-preview-body { margin: 2px 14px 32px; padding: 0 34px; background-position: center 0; background-size: calc(100% - 75px) 32px; font-size: .94rem; }
+  .card-preview-body { margin: 2px 14px 32px; padding: 0 34px; background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 25px, rgba(137,157,179,.16) 25px, rgba(137,157,179,.16) 26px); background-position: center 0; background-size: calc(100% - 75px) 26px; font-size: 1rem; line-height: 26px; }
   .sticky-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .sticky-grid > .add-sticky:only-child { grid-column: 1 / -1; width: min(220px, calc(50% - 6px)); justify-self: center; }
   .dialog-backdrop { padding: 14px; }
