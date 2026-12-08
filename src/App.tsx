@@ -44,6 +44,15 @@ export default function NotebookApp() {
   const [draggedTopicId, setDraggedTopicId] = useState<number | null>(null);
   const [topicDropTarget, setTopicDropTarget] = useState<number | null>(null);
   const dragStart = useRef({ x: 0, y: 0, time: 0 });
+  const topicPointerDrag = useRef<{
+    pointerId: number;
+    sourceId: number;
+    targetId: number | null;
+    startX: number;
+    startY: number;
+    active: boolean;
+    timer: ReturnType<typeof setTimeout> | null;
+  } | null>(null);
   const suppressTopicClickUntil = useRef(0);
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
@@ -160,9 +169,7 @@ export default function NotebookApp() {
     if (targetId !== draggedTopicId) setTopicDropTarget(targetId);
   }
 
-  function dropTopic(event: DragEvent<HTMLButtonElement>, targetId: number) {
-    event.preventDefault();
-    const sourceId = Number(event.dataTransfer.getData("text/plain") || draggedTopicId);
+  function moveTopic(sourceId: number, targetId: number) {
     if (!Number.isSafeInteger(sourceId) || sourceId === targetId) {
       setDraggedTopicId(null);
       setTopicDropTarget(null);
@@ -181,6 +188,82 @@ export default function NotebookApp() {
     setTopicDropTarget(null);
     animateTopicReflow(before);
     void saveTopicOrder(topics.map((topic) => topic.id));
+  }
+
+  function dropTopic(event: DragEvent<HTMLButtonElement>, targetId: number) {
+    event.preventDefault();
+    suppressTopicClickUntil.current = Date.now() + 200;
+    moveTopic(Number(event.dataTransfer.getData("text/plain") || draggedTopicId), targetId);
+  }
+
+  function topicAtPoint(x: number, y: number) {
+    const element = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-topic-id]");
+    const id = Number(element?.dataset.topicId);
+    return Number.isSafeInteger(id) ? id : null;
+  }
+
+  function beginTopicPointerDrag(event: PointerEvent<HTMLButtonElement>, topicId: number) {
+    if (event.pointerType === "mouse" || !event.isPrimary) return;
+    const button = event.currentTarget;
+    const drag = {
+      pointerId: event.pointerId,
+      sourceId: topicId,
+      targetId: null,
+      startX: event.clientX,
+      startY: event.clientY,
+      active: false,
+      timer: null as ReturnType<typeof setTimeout> | null,
+    };
+    drag.timer = setTimeout(() => {
+      drag.active = true;
+      suppressTopicClickUntil.current = Date.now() + 800;
+      setDraggedTopicId(topicId);
+      button.setPointerCapture?.(event.pointerId);
+      navigator.vibrate?.(8);
+    }, 280);
+    topicPointerDrag.current = drag;
+  }
+
+  function moveTopicPointerDrag(event: PointerEvent<HTMLButtonElement>) {
+    const drag = topicPointerDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!drag.active) {
+      if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) > 10) {
+        if (drag.timer) clearTimeout(drag.timer);
+        topicPointerDrag.current = null;
+      }
+      return;
+    }
+    event.preventDefault();
+    const targetId = topicAtPoint(event.clientX, event.clientY);
+    drag.targetId = targetId !== drag.sourceId ? targetId : null;
+    setTopicDropTarget(drag.targetId);
+  }
+
+  function endTopicPointerDrag(event: PointerEvent<HTMLButtonElement>) {
+    const drag = topicPointerDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (drag.timer) clearTimeout(drag.timer);
+    const targetId = topicAtPoint(event.clientX, event.clientY) ?? drag.targetId;
+    topicPointerDrag.current = null;
+    if (drag.active) {
+      event.preventDefault();
+      event.stopPropagation();
+      suppressTopicClickUntil.current = Date.now() + 200;
+      if (targetId && targetId !== drag.sourceId) moveTopic(drag.sourceId, targetId);
+      else finishTopicDrag();
+      return;
+    }
+    finishTopicDrag();
+  }
+
+  function cancelTopicPointerDrag(event: PointerEvent<HTMLButtonElement>) {
+    const drag = topicPointerDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (drag.timer) clearTimeout(drag.timer);
+    topicPointerDrag.current = null;
+    if (drag.active) suppressTopicClickUntil.current = Date.now() + 200;
+    finishTopicDrag();
   }
 
   function finishTopicDrag() {
@@ -294,7 +377,7 @@ export default function NotebookApp() {
           <div className="topic-grid">
             {data.topics.map((topic) => {
               return (
-                <button className={`topic-card ${draggedTopicId === topic.id ? "dragging" : ""} ${topicDropTarget === topic.id && draggedTopicId !== topic.id ? "drag-over" : ""}`} data-topic-id={topic.id} draggable key={topic.id} aria-grabbed={draggedTopicId === topic.id} onDragStart={(event) => beginTopicDrag(event, topic.id)} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }} onDragEnter={(event) => enterTopicDropZone(event, topic.id)} onDrop={(event) => dropTopic(event, topic.id)} onDragEnd={finishTopicDrag} onClick={() => openTopic(topic.id)}>
+                <button className={`topic-card ${draggedTopicId === topic.id ? "dragging" : ""} ${topicDropTarget === topic.id && draggedTopicId !== topic.id ? "drag-over" : ""}`} data-topic-id={topic.id} draggable key={topic.id} aria-grabbed={draggedTopicId === topic.id} onDragStart={(event) => beginTopicDrag(event, topic.id)} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }} onDragEnter={(event) => enterTopicDropZone(event, topic.id)} onDrop={(event) => dropTopic(event, topic.id)} onDragEnd={finishTopicDrag} onPointerDown={(event) => beginTopicPointerDrag(event, topic.id)} onPointerMove={moveTopicPointerDrag} onPointerUp={endTopicPointerDrag} onPointerCancel={cancelTopicPointerDrag} onClick={() => openTopic(topic.id)}>
                   <span className="topic-accent" style={{ background: topic.color }} />
                   <span className="topic-card-copy"><strong>{topic.name}</strong></span>
                   <span role="button" tabIndex={0} className="icon-button" aria-label={`Edit ${topic.name}`} onClick={(event) => { event.stopPropagation(); setEditingTopic(topic); }} onKeyDown={(event) => { if (event.key === "Enter") { event.stopPropagation(); setEditingTopic(topic); } }}><MoreHorizontal size={20} /></span>
@@ -319,7 +402,7 @@ export default function NotebookApp() {
     <main className="workspace-shell" style={{ "--topic-color": activeTopic.color } as CSSProperties}>
       <aside className="workspace-sidebar">
         <button className="brand-lockup sidebar-brand" onClick={() => setActiveTopicId(null)}><NotebookLogo /><span>Notebook</span></button>
-        <nav className="topic-nav">{data.topics.map((topic) => <button key={topic.id} data-topic-id={topic.id} draggable className={`${topic.id === activeTopic.id ? "active" : ""} ${draggedTopicId === topic.id ? "dragging" : ""} ${topicDropTarget === topic.id && draggedTopicId !== topic.id ? "drag-over" : ""}`} aria-grabbed={draggedTopicId === topic.id} onDragStart={(event) => beginTopicDrag(event, topic.id)} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }} onDragEnter={(event) => enterTopicDropZone(event, topic.id)} onDrop={(event) => dropTopic(event, topic.id)} onDragEnd={finishTopicDrag} onClick={() => openTopic(topic.id)}><span style={{ background: topic.color }} /><em>{topic.name}</em></button>)}</nav>
+        <nav className="topic-nav">{data.topics.map((topic) => <button key={topic.id} data-topic-id={topic.id} draggable className={`${topic.id === activeTopic.id ? "active" : ""} ${draggedTopicId === topic.id ? "dragging" : ""} ${topicDropTarget === topic.id && draggedTopicId !== topic.id ? "drag-over" : ""}`} aria-grabbed={draggedTopicId === topic.id} onDragStart={(event) => beginTopicDrag(event, topic.id)} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }} onDragEnter={(event) => enterTopicDropZone(event, topic.id)} onDrop={(event) => dropTopic(event, topic.id)} onDragEnd={finishTopicDrag} onPointerDown={(event) => beginTopicPointerDrag(event, topic.id)} onPointerMove={moveTopicPointerDrag} onPointerUp={endTopicPointerDrag} onPointerCancel={cancelTopicPointerDrag} onClick={() => openTopic(topic.id)}><span style={{ background: topic.color }} /><em>{topic.name}</em></button>)}</nav>
         <button className="sidebar-new" onClick={createTopic} aria-label="Create topic"><Plus size={18} /></button>
       </aside>
       <section className="workspace-main">

@@ -10,15 +10,17 @@
 }
 
 * { box-sizing: border-box; }
-html, body {
+html, body, #root {
   width: 100%;
-  min-height: 100%;
+  height: 100%;
   max-width: 100%;
-  overflow-x: hidden;
+  overflow: hidden;
   overscroll-behavior: none;
   touch-action: pan-x pan-y;
 }
 body {
+  position: fixed;
+  inset: 0;
   margin: 0;
   background: var(--bg);
   color: var(--text);
@@ -42,11 +44,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .primary-button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 
 /* Topic home */
-.home-shell { min-height: 100vh; overflow-x: hidden; background: var(--bg); }
+.home-shell { width: 100%; height: 100dvh; overflow-x: hidden; overflow-y: auto; overscroll-behavior: none; background: var(--bg); }
 .home-header { height: 78px; display: flex; align-items: center; justify-content: space-between; padding: 0 clamp(22px, 5vw, 72px); border-bottom: 1px solid var(--line); }
 .home-content { width: min(1120px, calc(100% - 44px)); margin: 0 auto; padding: 34px 0 90px; }
 .topic-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; overflow: hidden; overflow: clip; }
-.topic-card { position: relative; min-height: 112px; display: flex; align-items: center; gap: 26px; padding: 24px 24px 24px 34px; overflow: hidden; text-align: left; border: 1px solid var(--line); border-radius: 17px; background: linear-gradient(135deg, #15181d, #111419); cursor: pointer; transition: border-color .18s ease, background .18s ease; }
+.topic-card { position: relative; min-height: 112px; display: flex; align-items: center; gap: 26px; padding: 24px 24px 24px 34px; overflow: hidden; touch-action: pan-y; -webkit-touch-callout: none; user-select: none; text-align: left; border: 1px solid var(--line); border-radius: 17px; background: linear-gradient(135deg, #15181d, #111419); cursor: pointer; transition: border-color .18s ease, background .18s ease; }
 .topic-card:hover { border-color: rgba(255,255,255,.18); background: linear-gradient(135deg, #191c22, #13161b); }
 .topic-card.dragging { opacity: .28; transform: scale(.975) rotate(-.35deg); }
 .topic-card.drag-over { border-color: rgba(255,255,255,.28); background: #191c22; }
@@ -63,11 +65,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .error-banner button { border: 0; background: transparent; color: inherit; cursor: pointer; }
 
 /* Workspace */
-.workspace-shell { min-height: 100vh; display: grid; grid-template-columns: 238px minmax(0, 1fr); overflow-x: hidden; background: var(--bg); }
+.workspace-shell { width: 100%; height: 100dvh; display: grid; grid-template-columns: 238px minmax(0, 1fr); overflow-x: hidden; overflow-y: auto; overscroll-behavior: none; background: var(--bg); }
 .workspace-sidebar { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; padding: 24px 15px; border-right: 1px solid var(--line); background: rgba(10,12,15,.73); backdrop-filter: blur(16px); }
 .sidebar-brand { width: 100%; padding: 0 8px 25px; border: 0; border-bottom: 1px solid var(--line); background: transparent; text-align: left; cursor: pointer; }
 .topic-nav { display: flex; flex-direction: column; gap: 5px; margin-top: 20px; overflow-x: hidden; overflow-y: auto; }
-.topic-nav button { width: 100%; min-height: 43px; display: flex; align-items: center; gap: 13px; padding: 0 12px 0 0; overflow: hidden; border: 1px solid transparent; border-radius: 11px; background: transparent; color: #9299a4; cursor: grab; transition: border-color .16s ease, background .16s ease, opacity .16s ease; }
+.topic-nav button { width: 100%; min-height: 43px; display: flex; align-items: center; gap: 13px; padding: 0 12px 0 0; overflow: hidden; touch-action: pan-y; -webkit-touch-callout: none; user-select: none; border: 1px solid transparent; border-radius: 11px; background: transparent; color: #9299a4; cursor: grab; transition: border-color .16s ease, background .16s ease, opacity .16s ease; }
 .topic-nav button:active { cursor: grabbing; }
 .topic-nav button:hover { background: rgba(255,255,255,.035); color: #d8dbe0; }
 .topic-nav button.active { border-color: var(--line); background: rgba(255,255,255,.06); color: white; }
@@ -169,7 +171,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 
 @media (max-width: 760px) {
   .home-header { height: 70px; padding: 0 18px; }
-  .home-content { width: min(100% - 32px, 600px); padding: 24px 0 65px; }
+  .home-content { width: min(100% - 32px, 600px); padding: 24px 0 max(24px, env(safe-area-inset-bottom)); }
   .topic-grid { grid-template-columns: 1fr; gap: 12px; }
   .topic-card { min-height: 112px; border-radius: 16px; }
   .workspace-shell { display: block; }
