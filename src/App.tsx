@@ -13,6 +13,8 @@ type NoteCard = { id: number; topicId: number; title: string; content: string; s
 type NotebookData = { topics: Topic[]; stickies: Sticky[]; cards: NoteCard[] };
 
 const COLORS = ["#f26b5b", "#4ebc8b", "#5b9cf2", "#b783f4", "#e4a958", "#ec7aa9"];
+const TOPIC_LONG_PRESS_MS = 800;
+const TOPIC_CLICK_GUARD_MS = 200;
 
 async function request(action: string, payload: Record<string, unknown> = {}) {
   const response = await fetch("/api/notebook", {
@@ -53,6 +55,7 @@ export default function NotebookApp() {
     active: boolean;
     timer: ReturnType<typeof setTimeout> | null;
   } | null>(null);
+  const topicTouchMoveBlocker = useRef<((event: TouchEvent) => void) | null>(null);
   const suppressTopicClickUntil = useRef(0);
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
@@ -71,7 +74,10 @@ export default function NotebookApp() {
   useEffect(() => {
     void load();
     const pendingTimers = timers.current;
-    return () => pendingTimers.forEach(clearTimeout);
+    return () => {
+      pendingTimers.forEach(clearTimeout);
+      if (topicTouchMoveBlocker.current) document.removeEventListener("touchmove", topicTouchMoveBlocker.current);
+    };
   }, [load]);
 
   const activeTopic = data.topics.find((topic) => topic.id === activeTopicId) ?? null;
@@ -159,7 +165,7 @@ export default function NotebookApp() {
   function beginTopicDrag(event: DragEvent<HTMLButtonElement>, topicId: number) {
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/plain", String(topicId));
-    suppressTopicClickUntil.current = Date.now() + 600;
+    suppressTopicClickUntil.current = Date.now() + TOPIC_CLICK_GUARD_MS;
     setDraggedTopicId(topicId);
   }
 
@@ -192,8 +198,14 @@ export default function NotebookApp() {
 
   function dropTopic(event: DragEvent<HTMLButtonElement>, targetId: number) {
     event.preventDefault();
-    suppressTopicClickUntil.current = Date.now() + 200;
+    suppressTopicClickUntil.current = Date.now() + TOPIC_CLICK_GUARD_MS;
     moveTopic(Number(event.dataTransfer.getData("text/plain") || draggedTopicId), targetId);
+  }
+
+  function removeTopicTouchMoveBlocker() {
+    if (!topicTouchMoveBlocker.current) return;
+    document.removeEventListener("touchmove", topicTouchMoveBlocker.current);
+    topicTouchMoveBlocker.current = null;
   }
 
   function topicAtPoint(x: number, y: number) {
@@ -205,6 +217,12 @@ export default function NotebookApp() {
   function beginTopicPointerDrag(event: PointerEvent<HTMLButtonElement>, topicId: number) {
     if (event.pointerType === "mouse" || !event.isPrimary) return;
     const button = event.currentTarget;
+    removeTopicTouchMoveBlocker();
+    topicTouchMoveBlocker.current = (touchEvent) => {
+      if (topicPointerDrag.current?.active) touchEvent.preventDefault();
+    };
+    document.addEventListener("touchmove", topicTouchMoveBlocker.current, { passive: false });
+    button.setPointerCapture?.(event.pointerId);
     const drag = {
       pointerId: event.pointerId,
       sourceId: topicId,
@@ -216,11 +234,10 @@ export default function NotebookApp() {
     };
     drag.timer = setTimeout(() => {
       drag.active = true;
-      suppressTopicClickUntil.current = Date.now() + 800;
+      suppressTopicClickUntil.current = Date.now() + TOPIC_CLICK_GUARD_MS;
       setDraggedTopicId(topicId);
-      button.setPointerCapture?.(event.pointerId);
-      navigator.vibrate?.(8);
-    }, 280);
+      navigator.vibrate?.(18);
+    }, TOPIC_LONG_PRESS_MS);
     topicPointerDrag.current = drag;
   }
 
@@ -231,6 +248,7 @@ export default function NotebookApp() {
       if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) > 10) {
         if (drag.timer) clearTimeout(drag.timer);
         topicPointerDrag.current = null;
+        removeTopicTouchMoveBlocker();
       }
       return;
     }
@@ -246,10 +264,11 @@ export default function NotebookApp() {
     if (drag.timer) clearTimeout(drag.timer);
     const targetId = topicAtPoint(event.clientX, event.clientY) ?? drag.targetId;
     topicPointerDrag.current = null;
+    removeTopicTouchMoveBlocker();
     if (drag.active) {
       event.preventDefault();
       event.stopPropagation();
-      suppressTopicClickUntil.current = Date.now() + 200;
+      suppressTopicClickUntil.current = Date.now() + TOPIC_CLICK_GUARD_MS;
       if (targetId && targetId !== drag.sourceId) moveTopic(drag.sourceId, targetId);
       else finishTopicDrag();
       return;
@@ -262,7 +281,8 @@ export default function NotebookApp() {
     if (!drag || drag.pointerId !== event.pointerId) return;
     if (drag.timer) clearTimeout(drag.timer);
     topicPointerDrag.current = null;
-    if (drag.active) suppressTopicClickUntil.current = Date.now() + 200;
+    removeTopicTouchMoveBlocker();
+    if (drag.active) suppressTopicClickUntil.current = Date.now() + TOPIC_CLICK_GUARD_MS;
     finishTopicDrag();
   }
 
