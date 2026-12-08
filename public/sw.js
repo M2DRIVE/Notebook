@@ -1,5 +1,12 @@
-const CACHE = "notebook-shell-v1";
-const SHELL = ["/", "/manifest.webmanifest", "/notebook-icon-v3.svg"];
+const CACHE = "notebook-shell-v2";
+const SHELL = [
+  "/",
+  "/manifest.webmanifest",
+  "/notebook-icon-v3.svg",
+  "/apple-touch-icon.png",
+  "/notebook-icon-192.png",
+  "/notebook-icon-512.png",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
