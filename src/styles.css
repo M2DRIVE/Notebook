@@ -176,16 +176,18 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .topic-card { min-height: 112px; border-radius: 16px; }
   .workspace-shell { display: block; }
   .workspace-sidebar { display: none; }
-  .workspace-main { padding: 0 17px 45px; }
+  .workspace-main { padding: 0 17px max(24px, env(safe-area-inset-bottom)); }
   .workspace-header { min-height: 104px; }
   .workspace-header > div:first-child { align-self: auto; }
+  .workspace-header .header-actions { align-self: flex-end; margin-bottom: 22px; }
   .mobile-back { display: flex; align-items: center; gap: 6px; margin: 0 0 8px -4px; padding: 0; border: 0; background: transparent; color: #7f8690; font-size: .75rem; }
   .topic-title-row { height: auto; gap: 10px; }.topic-symbol { width: 23px; height: 54px; }.topic-title-row h1 { transform: translateY(-3px); }
-  .workspace-grid { gap: 34px; padding-top: 23px; }
+  .workspace-grid { gap: 26px; padding-top: 23px; }
   .section-heading { margin-bottom: 15px; }
   .section-heading > button { font-size: 0; }.section-heading > button svg { margin: 0; }
-  .deck-wrap { min-height: 455px; padding: 0 12px 25px; }
-  .card-deck { height: 420px; }
+  .deck-wrap { height: clamp(340px, 39dvh, 390px); min-height: 0; padding: 0 12px 18px; }
+  .card-deck { height: 100%; }
+  .notecard-add { top: 24px; right: 12px; box-shadow: 0 10px 24px rgba(0,0,0,.36); }
   .note-card { border-radius: 17px; }
   .note-card.depth-1 { transform: translate3d(15px, 14px, 0) scale(.96) rotate(1deg); }
   .note-card.depth-2 { transform: translate3d(26px, 27px, 0) scale(.92) rotate(2deg); }
