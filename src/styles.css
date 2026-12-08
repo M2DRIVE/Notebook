@@ -98,6 +98,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .section-add { position: absolute; z-index: 9; top: 0; right: 0; width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 9px; background: rgba(255,255,255,.03); color: #aeb3bc; cursor: pointer; }
 .section-add:hover { border-color: rgba(255,255,255,.18); background: rgba(255,255,255,.06); color: white; }
 .notecard-add { top: auto; right: max(34px, calc((100% - 590px) / 2 + 10px)); bottom: 36px; transition: opacity .2s ease, transform .3s ease, background .15s ease, border-color .15s ease; }
+.notecard-add-mobile { display: none; }
 .deck-wrap.is-writing .notecard-add { opacity: 0; pointer-events: none; transform: translateY(8px); }
 .section-heading { min-height: 38px; display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-bottom: 22px; }
 .section-heading > div { display: flex; align-items: center; gap: 9px; }
@@ -218,7 +219,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .workspace-grid.is-writing .notecard-section { padding-top: 0; }
   .workspace-grid.is-writing .sticky-section { display: none; }
   .workspace-grid.is-writing .notecard-add { opacity: 0; pointer-events: none; transform: translateY(-8px); }
-  .notecard-add { top: 24px; right: 12px; bottom: auto; box-shadow: 0 10px 24px rgba(0,0,0,.36); transition: opacity .2s ease, transform .3s ease, background .15s ease, border-color .15s ease; }
+  .notecard-add-desktop { display: none; }
+  .notecard-add-mobile { display: grid; top: 24px; right: 12px; bottom: auto; box-shadow: 0 10px 24px rgba(0,0,0,.36); transition: opacity .2s ease, transform .3s ease, background .15s ease, border-color .15s ease; }
   .note-card { touch-action: pan-y; border-radius: 17px; }
   .note-card.depth-1 { transform: translate3d(15px, 14px, 0) scale(.96) rotate(1deg); opacity: .66; }
   .note-card.depth-2 { transform: translate3d(26px, 27px, 0) scale(.92) rotate(2deg); }

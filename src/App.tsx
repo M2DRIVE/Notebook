@@ -869,6 +869,7 @@ export default function NotebookApp() {
         {error && <div className="error-banner workspace-error">{error}<button onClick={() => setError("")}><X size={16} /></button></div>}
         <div className={`workspace-grid ${writingMode ? "is-writing" : ""}`}>
           <section className="notecard-section">
+            {topicCards.length > 0 && <button className="section-add notecard-add notecard-add-mobile" onClick={createCard} aria-label="Create notecard"><Plus size={18} /></button>}
             {topicCards.length ? (
               <div className={`deck-wrap ${writingMode ? "is-writing" : ""}`}>
                 <div className={`card-deck ${swipeOut ? "is-swiping" : ""} ${dragging ? "is-dragging" : ""} ${writingMode ? "is-writing" : ""}`} style={{ "--swipe-duration": `${swipeDuration}ms` } as CSSProperties}>
@@ -883,7 +884,7 @@ export default function NotebookApp() {
                     </article>
                   ))}
                 </div>
-                <button className="section-add notecard-add" onClick={createCard} aria-label="Create notecard"><Plus size={18} /></button>
+                <button className="section-add notecard-add notecard-add-desktop" onClick={createCard} aria-label="Create notecard"><Plus size={18} /></button>
               </div>
             ) : <button className="section-empty notecard-empty" onClick={createCard} aria-label="Create notecard"><Plus size={27} /></button>}
           </section>
