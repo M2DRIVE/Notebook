@@ -197,6 +197,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .card-preview-title { margin: 7px 42px 2px; font-size: 1.12rem; }
   .card-preview-body { margin: 2px 42px 32px; font-size: .94rem; }
   .sticky-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .sticky-grid > .add-sticky:only-child { grid-column: 1 / -1; width: min(220px, calc(50% - 6px)); justify-self: center; }
   .dialog-backdrop { padding: 14px; }
   .topic-dialog { padding: 62px 20px 20px; }
   .dialog-actions { align-items: center; flex-direction: row; gap: 6px; }
