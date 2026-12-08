@@ -66,6 +66,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 
 /* Workspace */
 .workspace-shell { width: 100%; height: 100dvh; display: grid; grid-template-columns: 238px minmax(0, 1fr); overflow-x: hidden; overflow-y: auto; overscroll-behavior: none; background: var(--bg); }
+.workspace-shell.is-writing-active { overflow-y: hidden; }
 .workspace-sidebar { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; padding: 24px 15px; border-right: 1px solid var(--line); background: rgba(10,12,15,.73); backdrop-filter: blur(16px); }
 .sidebar-brand { width: 100%; padding: 0 8px 25px; border: 0; border-bottom: 1px solid var(--line); background: transparent; text-align: left; cursor: pointer; }
 .topic-nav { display: flex; flex-direction: column; gap: 5px; margin-top: 20px; overflow-x: hidden; overflow-y: auto; }
@@ -102,8 +103,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .section-heading > button:hover { color: white; background: rgba(255,255,255,.06); }
 
 /* Notecard deck */
-.deck-wrap { position: relative; min-height: 515px; padding: 0 24px 20px; overflow: hidden; overflow: clip; }
-.card-deck { position: relative; width: min(100%, 590px); height: 490px; margin: 0 auto; perspective: 1200px; }
+.deck-wrap { position: relative; min-height: 515px; padding: 0 24px 20px; overflow: hidden; overflow: clip; transition: min-height .36s cubic-bezier(.2,.82,.28,1), padding .36s cubic-bezier(.2,.82,.28,1); }
+.deck-wrap.is-writing { min-height: 665px; overflow: visible; }
+.card-deck { position: relative; left: 50%; width: min(100%, 590px); height: 490px; margin: 0; transform: translateX(-50%); perspective: 1200px; transition: width .36s cubic-bezier(.2,.82,.28,1), height .36s cubic-bezier(.2,.82,.28,1); }
+.card-deck.is-writing { width: min(100%, 860px); height: 640px; }
 .note-card { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid rgba(255,255,255,.15); border-radius: 11px; background: #1b1d21; box-shadow: 0 22px 55px rgba(0,0,0,.34); transition: transform var(--swipe-duration, 280ms) cubic-bezier(.2,.88,.3,1), opacity var(--swipe-duration, 280ms) ease; transform-origin: center center; will-change: transform, opacity; }
 .note-card > * { position: relative; z-index: 1; }
 .note-card.depth-0 { z-index: 3; }
@@ -111,6 +114,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .note-card.depth-2 { z-index: 1; transform: translate3d(26px, 27px, 0) scale(.92) rotate(2deg); opacity: .34; }
 .note-card.depth-3 { z-index: 0; transform: translate3d(36px, 38px, 0) scale(.88) rotate(3deg); opacity: 0; }
 .note-card.depth-1, .note-card.depth-2, .note-card.depth-3 { pointer-events: none; }
+.writing-margin-zone, .writing-top-gesture { position: absolute !important; z-index: 8 !important; display: block; touch-action: none; }
+.writing-margin-zone { top: 54px; bottom: 0; width: 48px; }
+.writing-margin-left { left: 0; }
+.writing-margin-right { right: 0; }
+.writing-top-gesture { top: 0; right: 112px; left: 48px; height: 54px; }
 .note-card.promoting { transform: translate(0, 0) scale(1); opacity: 1; }
 .note-card.leave-left { transform: translate3d(-120%, 18px, 0) rotate(-13deg) !important; opacity: 0; }
 .note-card.leave-right { transform: translate3d(120%, 18px, 0) rotate(13deg) !important; opacity: 0; }
@@ -180,17 +188,26 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .workspace-shell { display: block; }
   .workspace-sidebar { display: none; }
   .workspace-main { padding: 0 17px max(24px, env(safe-area-inset-bottom)); }
-  .workspace-header { min-height: 104px; }
+  .workspace-header { height: 104px; min-height: 104px; overflow: hidden; transition: height .36s cubic-bezier(.2,.82,.28,1), min-height .36s cubic-bezier(.2,.82,.28,1), transform .36s cubic-bezier(.2,.82,.28,1), border-color .24s ease; }
+  .workspace-shell.is-writing .workspace-header { height: 0; min-height: 0; overflow: hidden; transform: translateY(-18px); border-color: transparent; pointer-events: none; }
   .workspace-header > div:first-child { align-self: auto; }
   .workspace-header .header-actions { align-self: flex-end; margin-bottom: 22px; }
   .mobile-back { display: flex; align-items: center; gap: 6px; margin: 0 0 8px -4px; padding: 0; border: 0; background: transparent; color: #7f8690; font-size: .75rem; }
   .topic-title-row { height: auto; gap: 10px; }.topic-symbol { width: 23px; height: 54px; }.topic-title-row h1 { transform: translateY(-3px); }
-  .workspace-grid { gap: 26px; padding-top: 23px; }
+  .workspace-grid { gap: 26px; padding-top: 23px; transition: padding-top .36s cubic-bezier(.2,.82,.28,1); }
+  .notecard-section { transition: padding-top .36s cubic-bezier(.2,.82,.28,1); }
   .section-heading { margin-bottom: 15px; }
   .section-heading > button { font-size: 0; }.section-heading > button svg { margin: 0; }
-  .deck-wrap { height: clamp(340px, 39dvh, 390px); min-height: 0; padding: 0 12px 18px; }
+  .deck-wrap { height: clamp(340px, 39dvh, 390px); min-height: 0; padding: 0 12px 18px; transition-property: height, padding; }
+  .deck-wrap.is-writing { height: calc(100dvh - env(safe-area-inset-top) - 36px); min-height: 440px; max-height: 720px; padding-right: 0; padding-left: 0; }
   .card-deck { height: 100%; }
-  .notecard-add { top: 24px; right: 12px; box-shadow: 0 10px 24px rgba(0,0,0,.36); }
+  .card-deck.is-writing { width: calc(100% + 12px); height: 100%; }
+  .card-deck.is-writing .note-card { touch-action: pan-y; }
+  .workspace-grid.is-writing { gap: 0; padding-top: max(34px, calc(env(safe-area-inset-top) + 22px)); }
+  .workspace-grid.is-writing .notecard-section { padding-top: 0; }
+  .workspace-grid.is-writing .sticky-section { display: none; }
+  .workspace-grid.is-writing .notecard-add { opacity: 0; pointer-events: none; transform: translateY(-8px); }
+  .notecard-add { top: 24px; right: 12px; box-shadow: 0 10px 24px rgba(0,0,0,.36); transition: opacity .2s ease, transform .3s ease, background .15s ease, border-color .15s ease; }
   .note-card { touch-action: pan-y; border-radius: 17px; }
   .note-card.depth-1 { transform: translate3d(15px, 14px, 0) scale(.96) rotate(1deg); opacity: .66; }
   .note-card.depth-2 { transform: translate3d(26px, 27px, 0) scale(.92) rotate(2deg); }

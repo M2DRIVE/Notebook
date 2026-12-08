@@ -44,6 +44,8 @@ export default function NotebookApp() {
   const [swipeOut, setSwipeOut] = useState<-1 | 0 | 1>(0);
   const [swipeDuration, setSwipeDuration] = useState(280);
   const [titleEditors, setTitleEditors] = useState<number[]>([]);
+  const [writingCardId, setWritingCardId] = useState<number | null>(null);
+  const [writingExpanded, setWritingExpanded] = useState(false);
   const [draggedTopicId, setDraggedTopicId] = useState<number | null>(null);
   const [topicDropTarget, setTopicDropTarget] = useState<number | null>(null);
   const dragStart = useRef({ x: 0, y: 0, time: 0 });
@@ -59,6 +61,14 @@ export default function NotebookApp() {
   } | null>(null);
   const cardElements = useRef(new Map<number, HTMLElement>());
   const runningCardAnimations = useRef<Animation[]>([]);
+  const writingTransitionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const keepWritingAfterBlur = useRef(false);
+  const writingExitGesture = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    shouldExit: boolean;
+  } | null>(null);
   const topicPointerDrag = useRef<{
     pointerId: number;
     sourceId: number;
@@ -91,6 +101,7 @@ export default function NotebookApp() {
       pendingTimers.forEach(clearTimeout);
       runningCardAnimations.current.forEach((animation) => animation.cancel());
       runningCardAnimations.current = [];
+      if (writingTransitionTimer.current) clearTimeout(writingTransitionTimer.current);
       if (topicTouchMoveBlocker.current) document.removeEventListener("touchmove", topicTouchMoveBlocker.current);
       if (cardTouchMoveBlocker.current) document.removeEventListener("touchmove", cardTouchMoveBlocker.current);
     };
@@ -109,6 +120,32 @@ export default function NotebookApp() {
   useEffect(() => {
     if (cardIndex >= topicCards.length) setCardIndex(Math.max(0, topicCards.length - 1));
   }, [topicCards.length, cardIndex]);
+
+  useEffect(() => {
+    const resizeBodies = () => {
+      cardElements.current.forEach((card) => {
+        card.querySelectorAll<HTMLTextAreaElement>(".card-body").forEach(fitCardBody);
+      });
+    };
+    const frame = requestAnimationFrame(resizeBodies);
+    const timeout = window.setTimeout(resizeBodies, 380);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timeout);
+    };
+  }, [writingCardId, writingExpanded]);
+
+  useEffect(() => {
+    if (!writingExpanded || writingCardId === null) return;
+    const closeFromOutside = (event: globalThis.PointerEvent) => {
+      const card = cardElements.current.get(writingCardId);
+      if (card && event.target instanceof Node && !card.contains(event.target)) {
+        closeCardWriting(writingCardId);
+      }
+    };
+    document.addEventListener("pointerdown", closeFromOutside);
+    return () => document.removeEventListener("pointerdown", closeFromOutside);
+  }, [writingCardId, writingExpanded]);
 
   function queueSave(key: string, action: string, payload: Record<string, unknown>) {
     const existing = timers.current.get(key);
@@ -505,7 +542,7 @@ export default function NotebookApp() {
   }
 
   function onDragStart(event: PointerEvent<HTMLElement>) {
-    if (swipeOut) return;
+    if (swipeOut || writingCardId !== null) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     dragStart.current = { x: event.clientX, y: event.clientY, time: performance.now() };
     dragXRef.current = 0;
@@ -611,6 +648,153 @@ export default function NotebookApp() {
     scroller.scrollTop = scrollTop;
   }
 
+  function beginCardWriting(cardId: number) {
+    if (writingTransitionTimer.current) {
+      clearTimeout(writingTransitionTimer.current);
+      writingTransitionTimer.current = null;
+    }
+    if (writingCardId === cardId && writingExpanded) return;
+    const workspace = document.querySelector<HTMLElement>(".workspace-shell");
+    if (workspace) {
+      workspace.scrollTop = 0;
+      workspace.classList.add("is-writing-active");
+    }
+    window.scrollTo(0, 0);
+    setWritingCardId(cardId);
+    setWritingExpanded(false);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => setWritingExpanded(true));
+    });
+  }
+
+  function closeCardWriting(cardId: number) {
+    setWritingExpanded(false);
+    if (writingTransitionTimer.current) clearTimeout(writingTransitionTimer.current);
+    writingTransitionTimer.current = setTimeout(() => {
+      setWritingCardId((current) => current === cardId ? null : current);
+      writingTransitionTimer.current = null;
+    }, 380);
+  }
+
+  function placeCaretAtEnd(field: HTMLInputElement | HTMLTextAreaElement) {
+    requestAnimationFrame(() => {
+      const end = field.value.length;
+      field.setSelectionRange(end, end);
+      if (field instanceof HTMLTextAreaElement) {
+        field.parentElement?.scrollTo({ top: field.parentElement.scrollHeight, behavior: "auto" });
+      }
+    });
+  }
+
+  function startCardFieldGesture(event: PointerEvent<HTMLInputElement | HTMLTextAreaElement>) {
+    if (writingActive) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onDragStart(event);
+  }
+
+  function moveCardFieldGesture(event: PointerEvent<HTMLInputElement | HTMLTextAreaElement>) {
+    if (writingActive) return;
+    event.stopPropagation();
+    onDragMove(event);
+  }
+
+  function finishCardFieldGesture(event: PointerEvent<HTMLInputElement | HTMLTextAreaElement>, cardId: number) {
+    if (writingActive) return;
+    event.stopPropagation();
+    const isTap = cardDragActive.current
+      && cardGestureAxis.current === "pending"
+      && Math.abs(dragXRef.current) < 8;
+    if (!isTap) {
+      if (cardDragActive.current) onDragEnd(event);
+      return;
+    }
+    cardDragActive.current = false;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    setDragging(false);
+    dragXRef.current = 0;
+    setDragX(0);
+    const field = event.currentTarget;
+    beginCardWriting(cardId);
+    field.focus({ preventScroll: true });
+    placeCaretAtEnd(field);
+  }
+
+  function cancelCardFieldGesture(event: PointerEvent<HTMLInputElement | HTMLTextAreaElement>) {
+    if (writingActive) return;
+    event.stopPropagation();
+    onDragCancel(event);
+  }
+
+  function dismissKeyboardFromWritingMargin(event: PointerEvent<HTMLElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    const activeElement = document.activeElement;
+    if (!(activeElement instanceof HTMLElement) || !activeElement.matches(".card-title, .card-body")) return;
+    keepWritingAfterBlur.current = true;
+    activeElement.blur();
+  }
+
+  function startWritingExitGesture(event: PointerEvent<HTMLElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    writingExitGesture.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      shouldExit: false,
+    };
+  }
+
+  function handleWritingMarginPointerMove(event: PointerEvent<HTMLElement>) {
+    const gesture = writingExitGesture.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    const dx = event.clientX - gesture.startX;
+    const dy = event.clientY - gesture.startY;
+    gesture.shouldExit = dy >= 72 && dy > Math.abs(dx) * 1.15;
+  }
+
+  function finishWritingMarginGesture(event: PointerEvent<HTMLElement>, cardId: number) {
+    const gesture = writingExitGesture.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    writingExitGesture.current = null;
+    if (!gesture.shouldExit) return;
+    keepWritingAfterBlur.current = false;
+    const activeElement = document.activeElement;
+    if (activeElement instanceof HTMLElement && activeElement.matches(".card-title, .card-body")) {
+      activeElement.blur();
+    }
+    closeCardWriting(cardId);
+  }
+
+  function cancelWritingMarginGesture(event: PointerEvent<HTMLElement>) {
+    if (writingExitGesture.current?.pointerId === event.pointerId) writingExitGesture.current = null;
+  }
+
+  function finishCardWriting(cardId: number) {
+    requestAnimationFrame(() => {
+      if (keepWritingAfterBlur.current) {
+        keepWritingAfterBlur.current = false;
+        return;
+      }
+      const card = cardElements.current.get(cardId);
+      const activeElement = document.activeElement;
+      const stillWriting = activeElement instanceof HTMLElement
+        && card?.contains(activeElement)
+        && activeElement.matches(".card-title, .card-body");
+      if (!stillWriting) {
+        closeCardWriting(cardId);
+      }
+    });
+  }
+
   if (loading) return <main className="loading-screen"><NotebookLogo /><p>Opening Notebook…</p></main>;
 
   if (!activeTopic) {
@@ -645,8 +829,10 @@ export default function NotebookApp() {
     (_, depth) => topicCards[(cardIndex + depth * stackDirection + topicCards.length) % topicCards.length],
   );
   const dragProgress = Math.min(Math.abs(dragX) / 180, 1);
+  const writingActive = writingCardId === topicCards[cardIndex]?.id;
+  const writingMode = writingExpanded && writingActive;
   return (
-    <main className="workspace-shell" style={{ "--topic-color": activeTopic.color } as CSSProperties}>
+    <main className={`workspace-shell ${writingActive ? "is-writing-active" : ""} ${writingMode ? "is-writing" : ""}`} style={{ "--topic-color": activeTopic.color } as CSSProperties}>
       <aside className="workspace-sidebar">
         <button className="brand-lockup sidebar-brand" onClick={() => setActiveTopicId(null)}><NotebookLogo /><span>Notebook</span></button>
         <nav className="topic-nav">{data.topics.map((topic) => <button key={topic.id} data-topic-id={topic.id} draggable className={`${topic.id === activeTopic.id ? "active" : ""} ${draggedTopicId === topic.id ? "dragging" : ""} ${topicDropTarget === topic.id && draggedTopicId !== topic.id ? "drag-over" : ""}`} aria-grabbed={draggedTopicId === topic.id} onDragStart={(event) => beginTopicDrag(event, topic.id)} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }} onDragEnter={(event) => enterTopicDropZone(event, topic.id)} onDrop={(event) => dropTopic(event, topic.id)} onDragEnd={finishTopicDrag} onPointerDown={(event) => beginTopicPointerDrag(event, topic.id)} onPointerMove={moveTopicPointerDrag} onPointerUp={endTopicPointerDrag} onPointerCancel={cancelTopicPointerDrag} onClick={() => openTopic(topic.id)}><span style={{ background: topic.color }} /><em>{topic.name}</em></button>)}</nav>
@@ -658,15 +844,20 @@ export default function NotebookApp() {
           <div className="header-actions"><button className="icon-button" aria-label="Topic settings" onClick={() => setEditingTopic(activeTopic)}><Settings2 size={19} /></button></div>
         </header>
         {error && <div className="error-banner workspace-error">{error}<button onClick={() => setError("")}><X size={16} /></button></div>}
-        <div className="workspace-grid">
+        <div className={`workspace-grid ${writingMode ? "is-writing" : ""}`}>
           <section className="notecard-section">
             {topicCards.length > 0 && <button className="section-add notecard-add" onClick={createCard} aria-label="Create notecard"><Plus size={18} /></button>}
             {topicCards.length ? (
-              <div className="deck-wrap">
-                <div className={`card-deck ${swipeOut ? "is-swiping" : ""} ${dragging ? "is-dragging" : ""}`} style={{ "--swipe-duration": `${swipeDuration}ms` } as CSSProperties}>
+              <div className={`deck-wrap ${writingMode ? "is-writing" : ""}`}>
+                <div className={`card-deck ${swipeOut ? "is-swiping" : ""} ${dragging ? "is-dragging" : ""} ${writingMode ? "is-writing" : ""}`} style={{ "--swipe-duration": `${swipeDuration}ms` } as CSSProperties}>
                   {visibleCards.map((card, depth) => (
-                    <article ref={(element) => { if (element) cardElements.current.set(card.id, element); else cardElements.current.delete(card.id); }} key={card.id} className={`note-card depth-${depth}`} style={depth === 0 && !swipeOut ? { transform: `translate3d(${dragX}px, 0, 0) rotate(${dragX / 22}deg)` } : depth === 1 && dragging ? { transform: `translate3d(${15 * (1 - dragProgress)}px, ${14 * (1 - dragProgress)}px, 0) scale(${0.96 + 0.04 * dragProgress}) rotate(${1 - dragProgress}deg)`, opacity: 0.66 + 0.34 * dragProgress } : undefined} onPointerDown={depth === 0 ? (event) => { if (event.pointerType !== "mouse" && !(event.target as HTMLElement).closest("button")) onDragStart(event); } : undefined} onPointerMove={depth === 0 ? onDragMove : undefined} onPointerUp={depth === 0 ? onDragEnd : undefined} onPointerCancel={depth === 0 ? onDragCancel : undefined}>
-                      {depth === 0 ? <><div className="card-toolbar"><button className="drag-handle" aria-label="Drag to change notecard" onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragCancel}><GripHorizontal size={21} /></button><div className="card-tools">{!card.title && !titleEditors.includes(card.id) && <button aria-label="Add title" onClick={() => setTitleEditors((current) => [...current, card.id])}><Type size={17} /></button>}<button className="card-delete" aria-label="Delete notecard" onClick={() => deleteCard(card.id)}><Trash2 size={17} /></button></div></div>{(card.title || titleEditors.includes(card.id)) && <input className="card-title" aria-label="Notecard title" value={card.title} onChange={(event) => updateCard(card.id, { title: event.target.value })} onBlur={() => { if (!card.title.trim()) setTitleEditors((current) => current.filter((id) => id !== card.id)); }} />}<div className="card-body-scroll"><textarea ref={(element) => { if (element) fitCardBody(element); }} className="card-body" aria-label="Notecard text" value={card.content} onInput={(event) => fitCardBody(event.currentTarget)} onChange={(event) => updateCard(card.id, { content: event.target.value })} /></div></> : <><div className="card-toolbar preview-toolbar" aria-hidden="true" />{card.title && <input className="card-title" aria-label="" aria-hidden="true" tabIndex={-1} readOnly value={card.title} />}<div className="card-body-scroll"><textarea ref={(element) => { if (element) fitCardBody(element); }} className="card-body" aria-label="" aria-hidden="true" tabIndex={-1} readOnly value={card.content} /></div></>}
+                    <article ref={(element) => { if (element) cardElements.current.set(card.id, element); else cardElements.current.delete(card.id); }} key={card.id} className={`note-card depth-${depth}`} style={depth === 0 && !swipeOut ? { transform: `translate3d(${dragX}px, 0, 0) rotate(${dragX / 22}deg)` } : depth === 1 && dragging ? { transform: `translate3d(${15 * (1 - dragProgress)}px, ${14 * (1 - dragProgress)}px, 0) scale(${0.96 + 0.04 * dragProgress}) rotate(${1 - dragProgress}deg)`, opacity: 0.66 + 0.34 * dragProgress } : undefined} onPointerDown={depth === 0 && !writingActive ? (event) => { if (event.pointerType !== "mouse" && !(event.target as HTMLElement).closest("button")) onDragStart(event); } : undefined} onPointerMove={depth === 0 && !writingActive ? onDragMove : undefined} onPointerUp={depth === 0 && !writingActive ? onDragEnd : undefined} onPointerCancel={depth === 0 && !writingActive ? onDragCancel : undefined}>
+                      {depth === 0 && writingMode && <><span className="writing-margin-zone writing-margin-left" aria-hidden="true" onPointerDown={dismissKeyboardFromWritingMargin} /><span className="writing-margin-zone writing-margin-right" aria-hidden="true" onPointerDown={dismissKeyboardFromWritingMargin} /><span className="writing-top-gesture" aria-hidden="true" onPointerDown={startWritingExitGesture} onPointerMove={handleWritingMarginPointerMove} onPointerUp={(event) => finishWritingMarginGesture(event, card.id)} onPointerCancel={cancelWritingMarginGesture} /></>}
+                      {depth === 0 ? <>
+                        <div className="card-toolbar"><button className="drag-handle" aria-label="Drag to change notecard" onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragCancel}><GripHorizontal size={21} /></button><div className="card-tools">{!card.title && !titleEditors.includes(card.id) && <button aria-label="Add title" onClick={() => setTitleEditors((current) => [...current, card.id])}><Type size={17} /></button>}<button className="card-delete" aria-label="Delete notecard" onClick={() => deleteCard(card.id)}><Trash2 size={17} /></button></div></div>
+                        {(card.title || titleEditors.includes(card.id)) && <input className="card-title" aria-label="Notecard title" value={card.title} onPointerDown={startCardFieldGesture} onPointerMove={moveCardFieldGesture} onPointerUp={(event) => finishCardFieldGesture(event, card.id)} onPointerCancel={cancelCardFieldGesture} onFocus={(event) => placeCaretAtEnd(event.currentTarget)} onClick={(event) => { if (!writingActive) placeCaretAtEnd(event.currentTarget); }} onChange={(event) => updateCard(card.id, { title: event.target.value })} onBlur={() => { if (!card.title.trim()) setTitleEditors((current) => current.filter((id) => id !== card.id)); finishCardWriting(card.id); }} />}
+                        <div className="card-body-scroll"><textarea ref={(element) => { if (element) fitCardBody(element); }} className="card-body" aria-label="Notecard text" value={card.content} onPointerDown={startCardFieldGesture} onPointerMove={moveCardFieldGesture} onPointerUp={(event) => finishCardFieldGesture(event, card.id)} onPointerCancel={cancelCardFieldGesture} onFocus={(event) => placeCaretAtEnd(event.currentTarget)} onClick={(event) => { if (!writingActive) placeCaretAtEnd(event.currentTarget); }} onBlur={() => finishCardWriting(card.id)} onInput={(event) => fitCardBody(event.currentTarget)} onChange={(event) => updateCard(card.id, { content: event.target.value })} /></div>
+                      </> : <><div className="card-toolbar preview-toolbar" aria-hidden="true" />{card.title && <input className="card-title" aria-label="" aria-hidden="true" tabIndex={-1} readOnly value={card.title} />}<div className="card-body-scroll"><textarea ref={(element) => { if (element) fitCardBody(element); }} className="card-body" aria-label="" aria-hidden="true" tabIndex={-1} readOnly value={card.content} /></div></>}
                     </article>
                   ))}
                 </div>
