@@ -1,0 +1,370 @@
+"use client";
+
+import {
+  ArrowLeft, Check, GripHorizontal, MoreHorizontal, Plus, Settings2,
+  Trash2, Type, X,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties, DragEvent, PointerEvent } from "react";
+
+type Topic = { id: number; name: string; color: string; sortOrder: number };
+type Sticky = { id: number; topicId: number; content: string; sortOrder: number };
+type NoteCard = { id: number; topicId: number; title: string; content: string; sortOrder: number };
+type NotebookData = { topics: Topic[]; stickies: Sticky[]; cards: NoteCard[] };
+
+const COLORS = ["#f26b5b", "#4ebc8b", "#5b9cf2", "#b783f4", "#e4a958", "#ec7aa9"];
+
+async function request(action: string, payload: Record<string, unknown> = {}) {
+  const response = await fetch("/api/notebook", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, ...payload }),
+  });
+  if (!response.ok) throw new Error("Unable to save your changes.");
+  return response.json();
+}
+
+function NotebookLogo() {
+  return <img className="notebook-logo" src="/notebook-icon-v3.svg" alt="" aria-hidden="true" />;
+}
+
+export default function NotebookApp() {
+  const [data, setData] = useState<NotebookData>({ topics: [], stickies: [], cards: [] });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [activeTopicId, setActiveTopicId] = useState<number | null>(null);
+  const [editingTopic, setEditingTopic] = useState<Topic | null>(null);
+  const [cardIndex, setCardIndex] = useState(0);
+  const [, setSaveState] = useState<"saved" | "saving">("saved");
+  const [dragX, setDragX] = useState(0);
+  const [dragY, setDragY] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [swipeOut, setSwipeOut] = useState<-1 | 0 | 1>(0);
+  const [titleEditors, setTitleEditors] = useState<number[]>([]);
+  const [draggedTopicId, setDraggedTopicId] = useState<number | null>(null);
+  const [topicDropTarget, setTopicDropTarget] = useState<number | null>(null);
+  const dragStart = useRef({ x: 0, y: 0, time: 0 });
+  const suppressTopicClickUntil = useRef(0);
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+
+  const load = useCallback(async () => {
+    try {
+      const response = await fetch("/api/notebook", { cache: "no-store" });
+      if (!response.ok) throw new Error("Your notebook could not be opened.");
+      setData(await response.json());
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Your notebook could not be opened.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    const pendingTimers = timers.current;
+    return () => pendingTimers.forEach(clearTimeout);
+  }, [load]);
+
+  const activeTopic = data.topics.find((topic) => topic.id === activeTopicId) ?? null;
+  const topicStickies = useMemo(
+    () => data.stickies.filter((note) => note.topicId === activeTopicId).sort((a, b) => a.sortOrder - b.sortOrder),
+    [data.stickies, activeTopicId],
+  );
+  const topicCards = useMemo(
+    () => data.cards.filter((card) => card.topicId === activeTopicId).sort((a, b) => a.sortOrder - b.sortOrder),
+    [data.cards, activeTopicId],
+  );
+
+  useEffect(() => {
+    if (cardIndex >= topicCards.length) setCardIndex(Math.max(0, topicCards.length - 1));
+  }, [topicCards.length, cardIndex]);
+
+  function queueSave(key: string, action: string, payload: Record<string, unknown>) {
+    const existing = timers.current.get(key);
+    if (existing) clearTimeout(existing);
+    setSaveState("saving");
+    timers.current.set(key, setTimeout(async () => {
+      try {
+        await request(action, payload);
+        setSaveState("saved");
+      } catch {
+        setError("A change could not be saved. Please try again.");
+      }
+    }, 550));
+  }
+
+  async function createTopic() {
+    try {
+      const { topic } = await request("createTopic", { name: "New topic", color: COLORS[data.topics.length % COLORS.length] });
+      setData((current) => ({ ...current, topics: [...current.topics, topic] }));
+      setEditingTopic(topic);
+    } catch { setError("The topic could not be created."); }
+  }
+
+  async function saveTopic(topic: Topic) {
+    setData((current) => ({ ...current, topics: current.topics.map((item) => item.id === topic.id ? topic : item) }));
+    setEditingTopic(null);
+    setSaveState("saving");
+    try {
+      await request("updateTopic", { id: topic.id, name: topic.name, color: topic.color });
+      setSaveState("saved");
+    } catch { setError("The topic could not be updated."); }
+  }
+
+  async function saveTopicOrder(topicIds: number[]) {
+    try {
+      await request("reorderTopics", { topicIds });
+    } catch {
+      setError("The topic order could not be saved.");
+      void load();
+    }
+  }
+
+  function topicRects() {
+    const rects = new Map<number, DOMRect>();
+    document.querySelectorAll<HTMLElement>("[data-topic-id]").forEach((element) => {
+      const id = Number(element.dataset.topicId);
+      if (Number.isSafeInteger(id)) rects.set(id, element.getBoundingClientRect());
+    });
+    return rects;
+  }
+
+  function animateTopicReflow(before: Map<number, DOMRect>) {
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      document.querySelectorAll<HTMLElement>("[data-topic-id]").forEach((element) => {
+        const id = Number(element.dataset.topicId);
+        const previous = before.get(id);
+        if (!previous) return;
+        const next = element.getBoundingClientRect();
+        const x = previous.left - next.left;
+        const y = previous.top - next.top;
+        if (!x && !y) return;
+        element.animate(
+          [{ transform: `translate3d(${x}px, ${y}px, 0)` }, { transform: "translate3d(0, 0, 0)" }],
+          { duration: 280, easing: "cubic-bezier(.2,.85,.25,1)" },
+        );
+      });
+    }));
+  }
+
+  function beginTopicDrag(event: DragEvent<HTMLButtonElement>, topicId: number) {
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", String(topicId));
+    suppressTopicClickUntil.current = Date.now() + 600;
+    setDraggedTopicId(topicId);
+  }
+
+  function enterTopicDropZone(event: DragEvent<HTMLButtonElement>, targetId: number) {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    if (targetId !== draggedTopicId) setTopicDropTarget(targetId);
+  }
+
+  function dropTopic(event: DragEvent<HTMLButtonElement>, targetId: number) {
+    event.preventDefault();
+    const sourceId = Number(event.dataTransfer.getData("text/plain") || draggedTopicId);
+    if (!Number.isSafeInteger(sourceId) || sourceId === targetId) {
+      setDraggedTopicId(null);
+      setTopicDropTarget(null);
+      return;
+    }
+    const sourceIndex = data.topics.findIndex((topic) => topic.id === sourceId);
+    const targetIndex = data.topics.findIndex((topic) => topic.id === targetId);
+    if (sourceIndex < 0 || targetIndex < 0) return;
+    const before = topicRects();
+    const ordered = [...data.topics];
+    const [moved] = ordered.splice(sourceIndex, 1);
+    ordered.splice(targetIndex, 0, moved);
+    const topics = ordered.map((topic, sortOrder) => ({ ...topic, sortOrder }));
+    setData((current) => ({ ...current, topics }));
+    setDraggedTopicId(null);
+    setTopicDropTarget(null);
+    animateTopicReflow(before);
+    void saveTopicOrder(topics.map((topic) => topic.id));
+  }
+
+  function finishTopicDrag() {
+    setDraggedTopicId(null);
+    setTopicDropTarget(null);
+  }
+
+  function openTopic(topicId: number) {
+    if (Date.now() < suppressTopicClickUntil.current) return;
+    setActiveTopicId(topicId);
+    setCardIndex(0);
+  }
+
+  async function deleteTopic(topic: Topic) {
+    if (!window.confirm(`Delete “${topic.name}” and every note inside it?`)) return;
+    try {
+      await request("deleteTopic", { id: topic.id });
+      setData((current) => ({
+        topics: current.topics.filter((item) => item.id !== topic.id),
+        stickies: current.stickies.filter((item) => item.topicId !== topic.id),
+        cards: current.cards.filter((item) => item.topicId !== topic.id),
+      }));
+      setEditingTopic(null);
+      if (activeTopicId === topic.id) setActiveTopicId(null);
+    } catch { setError("The topic could not be deleted."); }
+  }
+
+  async function createSticky() {
+    if (!activeTopic) return;
+    try {
+      const { sticky } = await request("createSticky", { topicId: activeTopic.id });
+      setData((current) => ({ ...current, stickies: [...current.stickies, sticky] }));
+    } catch { setError("The sticky note could not be created."); }
+  }
+
+  function updateSticky(id: number, content: string) {
+    setData((current) => ({ ...current, stickies: current.stickies.map((note) => note.id === id ? { ...note, content } : note) }));
+    queueSave(`sticky-${id}`, "updateSticky", { id, content });
+  }
+
+  async function deleteSticky(id: number) {
+    if (!window.confirm("Delete this sticky note?")) return;
+    try {
+      await request("deleteSticky", { id });
+      setData((current) => ({ ...current, stickies: current.stickies.filter((note) => note.id !== id) }));
+    } catch { setError("The sticky note could not be deleted."); }
+  }
+
+  async function createCard() {
+    if (!activeTopic) return;
+    try {
+      const { card } = await request("createCard", { topicId: activeTopic.id });
+      setData((current) => ({ ...current, cards: [...current.cards, card] }));
+      setCardIndex(topicCards.length);
+    } catch { setError("The notecard could not be created."); }
+  }
+
+  function updateCard(id: number, updates: Partial<Pick<NoteCard, "title" | "content">>) {
+    setData((current) => ({ ...current, cards: current.cards.map((card) => card.id === id ? { ...card, ...updates } : card) }));
+    queueSave(`card-${id}`, "updateCard", { id, ...updates });
+  }
+
+  async function deleteCard(id: number) {
+    if (!window.confirm("Delete this notecard?")) return;
+    try {
+      await request("deleteCard", { id });
+      setData((current) => ({ ...current, cards: current.cards.filter((card) => card.id !== id) }));
+    } catch { setError("The notecard could not be deleted."); }
+  }
+
+  function changeCard(direction: -1 | 1, fromDrag = false) {
+    if (swipeOut || (dragging && !fromDrag)) return;
+    if (topicCards.length < 2) { setDragX(0); setDragY(0); return; }
+    const target = (cardIndex + direction + topicCards.length) % topicCards.length;
+    setSwipeOut(direction);
+    window.setTimeout(() => { setCardIndex(target); setSwipeOut(0); setDragX(0); setDragY(0); }, 340);
+  }
+
+  function onDragStart(event: PointerEvent<HTMLButtonElement>) {
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragStart.current = { x: event.clientX, y: event.clientY, time: performance.now() };
+    setDragging(true);
+  }
+
+  function onDragMove(event: PointerEvent<HTMLButtonElement>) {
+    if (!dragging) return;
+    setDragX(Math.max(-280, Math.min(280, event.clientX - dragStart.current.x)));
+    setDragY(Math.max(-70, Math.min(70, event.clientY - dragStart.current.y)));
+  }
+
+  function onDragEnd(event: PointerEvent<HTMLButtonElement>) {
+    if (!dragging) return;
+    event.currentTarget.releasePointerCapture(event.pointerId);
+    setDragging(false);
+    const flick = performance.now() - dragStart.current.time < 240 && Math.abs(dragX) > 38;
+    if (dragX < -76 || (flick && dragX < 0)) changeCard(1, true);
+    else if (dragX > 76 || (flick && dragX > 0)) changeCard(-1, true);
+    else { setDragX(0); setDragY(0); }
+  }
+
+  if (loading) return <main className="loading-screen"><NotebookLogo /><p>Opening Notebook…</p></main>;
+
+  if (!activeTopic) {
+    return (
+      <main className="home-shell">
+        <header className="home-header">
+          <div className="brand-lockup"><NotebookLogo /><span>Notebook</span></div>
+        </header>
+        <section className="home-content">
+          {error && <div className="error-banner">{error}<button onClick={() => setError("")}><X size={16} /></button></div>}
+          <div className="topic-grid">
+            {data.topics.map((topic) => {
+              return (
+                <button className={`topic-card ${draggedTopicId === topic.id ? "dragging" : ""} ${topicDropTarget === topic.id && draggedTopicId !== topic.id ? "drag-over" : ""}`} data-topic-id={topic.id} draggable key={topic.id} aria-grabbed={draggedTopicId === topic.id} onDragStart={(event) => beginTopicDrag(event, topic.id)} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }} onDragEnter={(event) => enterTopicDropZone(event, topic.id)} onDrop={(event) => dropTopic(event, topic.id)} onDragEnd={finishTopicDrag} onClick={() => openTopic(topic.id)}>
+                  <span className="topic-accent" style={{ background: topic.color }} />
+                  <span className="topic-card-copy"><strong>{topic.name}</strong></span>
+                  <span role="button" tabIndex={0} className="icon-button" aria-label={`Edit ${topic.name}`} onClick={(event) => { event.stopPropagation(); setEditingTopic(topic); }} onKeyDown={(event) => { if (event.key === "Enter") { event.stopPropagation(); setEditingTopic(topic); } }}><MoreHorizontal size={20} /></span>
+                </button>
+              );
+            })}
+            <button className="topic-card new-topic-card" onClick={createTopic} aria-label="Create topic"><Plus size={25} /></button>
+          </div>
+        </section>
+        {editingTopic && <TopicDialog topic={editingTopic} onChange={setEditingTopic} onSave={saveTopic} onDelete={deleteTopic} onClose={() => setEditingTopic(null)} />}
+      </main>
+    );
+  }
+
+  const stackDirection = swipeOut === -1 ? -1 : 1;
+  const visibleCards = Array.from(
+    { length: Math.min(3, topicCards.length) },
+    (_, depth) => topicCards[(cardIndex + depth * stackDirection + topicCards.length) % topicCards.length],
+  );
+  const dragProgress = Math.min(Math.abs(dragX) / 180, 1);
+  return (
+    <main className="workspace-shell" style={{ "--topic-color": activeTopic.color } as CSSProperties}>
+      <aside className="workspace-sidebar">
+        <button className="brand-lockup sidebar-brand" onClick={() => setActiveTopicId(null)}><NotebookLogo /><span>Notebook</span></button>
+        <nav className="topic-nav">{data.topics.map((topic) => <button key={topic.id} data-topic-id={topic.id} draggable className={`${topic.id === activeTopic.id ? "active" : ""} ${draggedTopicId === topic.id ? "dragging" : ""} ${topicDropTarget === topic.id && draggedTopicId !== topic.id ? "drag-over" : ""}`} aria-grabbed={draggedTopicId === topic.id} onDragStart={(event) => beginTopicDrag(event, topic.id)} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }} onDragEnter={(event) => enterTopicDropZone(event, topic.id)} onDrop={(event) => dropTopic(event, topic.id)} onDragEnd={finishTopicDrag} onClick={() => openTopic(topic.id)}><span style={{ background: topic.color }} /><em>{topic.name}</em></button>)}</nav>
+        <button className="sidebar-new" onClick={createTopic} aria-label="Create topic"><Plus size={18} /></button>
+      </aside>
+      <section className="workspace-main">
+        <header className="workspace-header">
+          <div><button className="mobile-back" onClick={() => setActiveTopicId(null)}><ArrowLeft size={18} /> Topics</button><div className="topic-title-row"><span className="topic-symbol" aria-hidden="true" /><h1>{activeTopic.name}</h1></div></div>
+          <div className="header-actions"><button className="icon-button" aria-label="Topic settings" onClick={() => setEditingTopic(activeTopic)}><Settings2 size={19} /></button></div>
+        </header>
+        {error && <div className="error-banner workspace-error">{error}<button onClick={() => setError("")}><X size={16} /></button></div>}
+        <div className="workspace-grid">
+          <section className="notecard-section">
+            {topicCards.length > 0 && <button className="section-add notecard-add" onClick={createCard} aria-label="Create notecard"><Plus size={18} /></button>}
+            {topicCards.length ? (
+              <div className="deck-wrap">
+                <div className={`card-deck ${swipeOut ? "is-swiping" : ""} ${dragging ? "is-dragging" : ""}`}>
+                  {visibleCards.map((card, depth) => (
+                    <article key={card.id} className={`note-card depth-${depth} ${swipeOut && depth === 1 ? "promoting" : ""} ${swipeOut === 1 && depth === 0 ? "leave-left" : ""} ${swipeOut === -1 && depth === 0 ? "leave-right" : ""}`} style={depth === 0 && !swipeOut ? { transform: `translate3d(${dragX}px, ${dragY}px, 0) rotate(${dragX / 22}deg)` } : depth === 1 && dragging ? { transform: `translate3d(${28 * (1 - dragProgress)}px, ${20 * (1 - dragProgress)}px, 0) scale(${0.945 + 0.055 * dragProgress})`, opacity: 0.66 + 0.34 * dragProgress } : undefined}>
+                      {depth === 0 ? <><div className="card-toolbar"><button className="drag-handle" aria-label="Drag to change notecard" onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragEnd}><GripHorizontal size={21} /></button><div className="card-tools">{!card.title && !titleEditors.includes(card.id) && <button aria-label="Add title" onClick={() => setTitleEditors((current) => [...current, card.id])}><Type size={17} /></button>}<button className="card-delete" aria-label="Delete notecard" onClick={() => deleteCard(card.id)}><Trash2 size={17} /></button></div></div>{(card.title || titleEditors.includes(card.id)) && <input className="card-title" aria-label="Notecard title" value={card.title} onChange={(event) => updateCard(card.id, { title: event.target.value })} onBlur={() => { if (!card.title.trim()) setTitleEditors((current) => current.filter((id) => id !== card.id)); }} />}<textarea className="card-body" aria-label="Notecard text" value={card.content} onChange={(event) => updateCard(card.id, { content: event.target.value })} /></> : <div className={`card-preview ${card.title ? "has-title" : ""}`} aria-hidden="true">{card.title && <div className="card-preview-title">{card.title}</div>}<div className="card-preview-body">{card.content}</div></div>}
+                    </article>
+                  ))}
+                </div>
+              </div>
+            ) : <button className="section-empty notecard-empty" onClick={createCard} aria-label="Create notecard"><Plus size={27} /></button>}
+          </section>
+          <section className="sticky-section">
+            <div className="sticky-grid">
+              {topicStickies.map((note) => <article className="sticky-card" key={note.id}><textarea aria-label="Sticky note" value={note.content} onChange={(event) => updateSticky(note.id, event.target.value)} /><button aria-label="Delete sticky note" onClick={() => deleteSticky(note.id)}><Trash2 size={15} /></button></article>)}
+              <button className="add-sticky" onClick={createSticky} aria-label="Create sticky note"><Plus size={23} /></button>
+            </div>
+          </section>
+        </div>
+      </section>
+      {editingTopic && <TopicDialog topic={editingTopic} onChange={setEditingTopic} onSave={saveTopic} onDelete={deleteTopic} onClose={() => setEditingTopic(null)} />}
+    </main>
+  );
+}
+
+function TopicDialog({ topic, onChange, onSave, onDelete, onClose }: { topic: Topic; onChange: (topic: Topic) => void; onSave: (topic: Topic) => void; onDelete: (topic: Topic) => void; onClose: () => void }) {
+  return (
+    <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}>
+      <section className="topic-dialog" role="dialog" aria-modal="true" aria-labelledby="topic-dialog-title">
+        <div className="dialog-header"><h2 id="topic-dialog-title" className="sr-only">Topic settings</h2><button className="icon-button" onClick={onClose} aria-label="Close"><X size={19} /></button></div>
+        <label className="field-label"><span className="sr-only">Topic name</span><input autoFocus aria-label="Topic name" placeholder="Topic name" value={topic.name} maxLength={60} onChange={(event) => onChange({ ...topic, name: event.target.value })} /></label>
+        <fieldset className="color-field"><legend className="sr-only">Color</legend><div>{COLORS.map((color) => <button key={color} className={topic.color === color ? "active" : ""} style={{ background: color }} onClick={() => onChange({ ...topic, color })} aria-label={`Use ${color}`}>{topic.color === color && <Check size={17} strokeWidth={3} />}</button>)}</div></fieldset>
+        <div className="dialog-actions"><button className="danger-button" onClick={() => onDelete(topic)}><Trash2 size={16} /> Delete</button><div><button className="quiet-button" onClick={onClose}>Cancel</button><button className="primary-button" disabled={!topic.name.trim()} onClick={() => onSave({ ...topic, name: topic.name.trim() })}>Save changes</button></div></div>
+      </section>
+    </div>
+  );
+}

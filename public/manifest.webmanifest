@@ -1,0 +1,13 @@
+{
+  "name": "Notebook",
+  "short_name": "Notebook",
+  "description": "A quiet place for sticky notes and longer thoughts.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0d10",
+  "theme_color": "#0b0d10",
+  "icons": [
+    { "src": "/notebook-icon-v3.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/notebook-icon-v3.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

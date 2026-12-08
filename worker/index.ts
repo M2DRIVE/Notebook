@@ -1,0 +1,236 @@
+type Topic = { id: number; name: string; color: string; sortOrder: number };
+type Sticky = { id: number; topicId: number; content: string; sortOrder: number };
+type NoteCard = { id: number; topicId: number; title: string; content: string; sortOrder: number };
+type NotebookBackup = { topics: Topic[]; stickies: Sticky[]; cards: NoteCard[] };
+
+export default {
+  async fetch(request, env): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname !== "/api/notebook") return json({ error: "Not found" }, 404);
+
+    const ownerId = authenticatedEmail(request, env);
+    if (!ownerId) return json({ error: "Cloudflare Access sign-in required" }, 401);
+    if (env.ALLOWED_EMAIL && ownerId !== env.ALLOWED_EMAIL.trim().toLowerCase()) {
+      return json({ error: "This account is not allowed to open this notebook" }, 403);
+    }
+
+    try {
+      if (request.method === "GET") return json(await readNotebook(env.DB, ownerId));
+      if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+
+      const body = await request.json() as Record<string, unknown>;
+      const action = String(body.action ?? "");
+
+      if (action === "createTopic") {
+        const count = await countRows(env.DB, "topics", ownerId);
+        const topic = await env.DB.prepare(
+          `INSERT INTO topics (user_id, name, color, sort_order)
+           VALUES (?, ?, ?, ?)
+           RETURNING id, name, color, sort_order AS sortOrder`,
+        ).bind(ownerId, clean(body.name, 60) || "New topic", clean(body.color, 16) || "#5b9cf2", count).first<Topic>();
+        return json({ topic });
+      }
+
+      if (action === "updateTopic") {
+        await env.DB.prepare(
+          `UPDATE topics SET name = ?, color = ?, updated_at = CURRENT_TIMESTAMP
+           WHERE id = ? AND user_id = ?`,
+        ).bind(clean(body.name, 60) || "Untitled topic", clean(body.color, 16) || "#5b9cf2", numberId(body.id), ownerId).run();
+        return json({ ok: true });
+      }
+
+      if (action === "reorderTopics") {
+        const topicIds = Array.isArray(body.topicIds) ? body.topicIds.map(numberId) : [];
+        const owned = await env.DB.prepare("SELECT id FROM topics WHERE user_id = ? ORDER BY id").bind(ownerId).all<{ id: number }>();
+        const ownedIds = owned.results.map((row) => row.id);
+        const requested = [...topicIds].sort((a, b) => a - b);
+        if (ownedIds.length !== requested.length || ownedIds.some((id, index) => id !== requested[index])) {
+          return json({ error: "Invalid topic order" }, 400);
+        }
+        await env.DB.batch(topicIds.map((id, index) => env.DB.prepare(
+          "UPDATE topics SET sort_order = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
+        ).bind(index, id, ownerId)));
+        return json({ ok: true });
+      }
+
+      if (action === "deleteTopic") {
+        const id = numberId(body.id);
+        await env.DB.batch([
+          env.DB.prepare("DELETE FROM stickies WHERE topic_id = ? AND user_id = ?").bind(id, ownerId),
+          env.DB.prepare("DELETE FROM note_cards WHERE topic_id = ? AND user_id = ?").bind(id, ownerId),
+          env.DB.prepare("DELETE FROM topics WHERE id = ? AND user_id = ?").bind(id, ownerId),
+        ]);
+        return json({ ok: true });
+      }
+
+      if (action === "createSticky") {
+        const topicId = numberId(body.topicId);
+        if (!(await ownsTopic(env.DB, ownerId, topicId))) return json({ error: "Topic not found" }, 404);
+        const row = await env.DB.prepare(
+          `INSERT INTO stickies (user_id, topic_id, sort_order)
+           VALUES (?, ?, (SELECT COUNT(*) FROM stickies WHERE user_id = ? AND topic_id = ?))
+           RETURNING id, topic_id AS topicId, content, sort_order AS sortOrder`,
+        ).bind(ownerId, topicId, ownerId, topicId).first<Sticky>();
+        return json({ sticky: row });
+      }
+
+      if (action === "updateSticky") {
+        await env.DB.prepare(
+          "UPDATE stickies SET content = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
+        ).bind(clean(body.content, 10000), numberId(body.id), ownerId).run();
+        return json({ ok: true });
+      }
+
+      if (action === "deleteSticky") {
+        await env.DB.prepare("DELETE FROM stickies WHERE id = ? AND user_id = ?")
+          .bind(numberId(body.id), ownerId).run();
+        return json({ ok: true });
+      }
+
+      if (action === "createCard") {
+        const topicId = numberId(body.topicId);
+        if (!(await ownsTopic(env.DB, ownerId, topicId))) return json({ error: "Topic not found" }, 404);
+        const row = await env.DB.prepare(
+          `INSERT INTO note_cards (user_id, topic_id, sort_order)
+           VALUES (?, ?, (SELECT COUNT(*) FROM note_cards WHERE user_id = ? AND topic_id = ?))
+           RETURNING id, topic_id AS topicId, title, content, sort_order AS sortOrder`,
+        ).bind(ownerId, topicId, ownerId, topicId).first<NoteCard>();
+        return json({ card: row });
+      }
+
+      if (action === "updateCard") {
+        const id = numberId(body.id);
+        if ("title" in body && "content" in body) {
+          await env.DB.prepare(
+            "UPDATE note_cards SET title = ?, content = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
+          ).bind(clean(body.title, 200), clean(body.content, 50000), id, ownerId).run();
+        } else if ("title" in body) {
+          await env.DB.prepare(
+            "UPDATE note_cards SET title = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
+          ).bind(clean(body.title, 200), id, ownerId).run();
+        } else if ("content" in body) {
+          await env.DB.prepare(
+            "UPDATE note_cards SET content = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
+          ).bind(clean(body.content, 50000), id, ownerId).run();
+        }
+        return json({ ok: true });
+      }
+
+      if (action === "deleteCard") {
+        await env.DB.prepare("DELETE FROM note_cards WHERE id = ? AND user_id = ?")
+          .bind(numberId(body.id), ownerId).run();
+        return json({ ok: true });
+      }
+
+      if (action === "importBackup") {
+        const backup = validateBackup(body.backup);
+        await replaceNotebook(env.DB, ownerId, backup);
+        return json({ ok: true });
+      }
+
+      return json({ error: "Unknown action" }, 400);
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "Notebook operation failed" }, 500);
+    }
+  },
+} satisfies ExportedHandler<Env>;
+
+function authenticatedEmail(request: Request, env: Env) {
+  const url = new URL(request.url);
+  if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
+    return (env.DEV_USER_EMAIL || "local@example.com").trim().toLowerCase();
+  }
+  const assertion = request.headers.get("Cf-Access-Jwt-Assertion");
+  const email = request.headers.get("Cf-Access-Authenticated-User-Email");
+  return assertion && email ? email.trim().toLowerCase() : null;
+}
+
+async function readNotebook(db: D1Database, ownerId: string): Promise<NotebookBackup> {
+  const [topics, stickies, cards] = await db.batch([
+    db.prepare("SELECT id, name, color, sort_order AS sortOrder FROM topics WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
+    db.prepare("SELECT id, topic_id AS topicId, content, sort_order AS sortOrder FROM stickies WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
+    db.prepare("SELECT id, topic_id AS topicId, title, content, sort_order AS sortOrder FROM note_cards WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
+  ]);
+  return {
+    topics: topics.results as unknown as Topic[],
+    stickies: stickies.results as unknown as Sticky[],
+    cards: cards.results as unknown as NoteCard[],
+  };
+}
+
+async function countRows(db: D1Database, table: "topics", ownerId: string) {
+  const row = await db.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE user_id = ?`).bind(ownerId).first<{ count: number }>();
+  return Number(row?.count ?? 0);
+}
+
+async function ownsTopic(db: D1Database, ownerId: string, topicId: number) {
+  return Boolean(await db.prepare("SELECT id FROM topics WHERE id = ? AND user_id = ?").bind(topicId, ownerId).first());
+}
+
+async function replaceNotebook(db: D1Database, ownerId: string, backup: NotebookBackup) {
+  await db.batch([
+    db.prepare("DELETE FROM note_cards WHERE user_id = ?").bind(ownerId),
+    db.prepare("DELETE FROM stickies WHERE user_id = ?").bind(ownerId),
+    db.prepare("DELETE FROM topics WHERE user_id = ?").bind(ownerId),
+  ]);
+
+  const topicMap = new Map<number, number>();
+  for (const [index, topic] of backup.topics.entries()) {
+    const created = await db.prepare(
+      "INSERT INTO topics (user_id, name, color, sort_order) VALUES (?, ?, ?, ?) RETURNING id",
+    ).bind(ownerId, clean(topic.name, 60) || "Untitled topic", clean(topic.color, 16) || "#5b9cf2", safeOrder(topic.sortOrder, index)).first<{ id: number }>();
+    if (created) topicMap.set(topic.id, created.id);
+  }
+
+  const stickyStatements = backup.stickies.flatMap((sticky, index) => {
+    const topicId = topicMap.get(sticky.topicId);
+    return topicId ? [db.prepare(
+      "INSERT INTO stickies (user_id, topic_id, content, sort_order) VALUES (?, ?, ?, ?)",
+    ).bind(ownerId, topicId, clean(sticky.content, 10000), safeOrder(sticky.sortOrder, index))] : [];
+  });
+  const cardStatements = backup.cards.flatMap((card, index) => {
+    const topicId = topicMap.get(card.topicId);
+    return topicId ? [db.prepare(
+      "INSERT INTO note_cards (user_id, topic_id, title, content, sort_order) VALUES (?, ?, ?, ?, ?)",
+    ).bind(ownerId, topicId, clean(card.title, 200), clean(card.content, 50000), safeOrder(card.sortOrder, index))] : [];
+  });
+  if (stickyStatements.length) await runInBatches(db, stickyStatements);
+  if (cardStatements.length) await runInBatches(db, cardStatements);
+}
+
+async function runInBatches(db: D1Database, statements: D1PreparedStatement[]) {
+  for (let index = 0; index < statements.length; index += 50) {
+    await db.batch(statements.slice(index, index + 50));
+  }
+}
+
+function validateBackup(value: unknown): NotebookBackup {
+  if (!value || typeof value !== "object") throw new Error("Invalid backup file");
+  const source = value as Partial<NotebookBackup>;
+  if (!Array.isArray(source.topics) || !Array.isArray(source.stickies) || !Array.isArray(source.cards)) {
+    throw new Error("Backup must contain topics, stickies, and cards");
+  }
+  if (source.topics.length > 1000 || source.stickies.length > 10000 || source.cards.length > 10000) {
+    throw new Error("Backup is too large");
+  }
+  return { topics: source.topics, stickies: source.stickies, cards: source.cards };
+}
+
+function clean(value: unknown, limit: number) {
+  return typeof value === "string" ? value.slice(0, limit) : "";
+}
+
+function numberId(value: unknown) {
+  const number = Number(value);
+  if (!Number.isSafeInteger(number) || number < 1) throw new Error("Invalid record id");
+  return number;
+}
+
+function safeOrder(value: unknown, fallback: number) {
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number >= 0 ? number : fallback;
+}
+
+function json(value: unknown, status = 200) {
+  return Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
+}
