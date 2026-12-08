@@ -630,7 +630,10 @@ export default function NotebookApp() {
     const currentX = dragXRef.current;
     const elapsed = Math.max(1, performance.now() - dragStart.current.time);
     const speed = Math.abs(currentX) / elapsed;
-    const finishDuration = speed >= 0.8 ? 220 : speed <= 0.25 ? 360 : Math.round(360 - ((speed - 0.25) / 0.55) * 140);
+    const desktopSwipe = window.matchMedia("(min-width: 761px)").matches;
+    const finishDuration = desktopSwipe
+      ? speed >= 0.8 ? 420 : speed <= 0.25 ? 620 : Math.round(620 - ((speed - 0.25) / 0.55) * 200)
+      : speed >= 0.8 ? 220 : speed <= 0.25 ? 360 : Math.round(360 - ((speed - 0.25) / 0.55) * 140);
     const flick = elapsed < 240 && Math.abs(currentX) > 38;
     if (currentX < -76 || (flick && currentX < 0)) {
       changeCard(1, true, finishDuration);
