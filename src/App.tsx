@@ -1305,8 +1305,8 @@ function TopicColorDialog({ color, onChange, onSave, onClose }: { color: string;
   return (
     <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}>
       <section className="topic-dialog color-dialog" role="dialog" aria-modal="true" aria-labelledby="color-dialog-title">
-        <div className="color-dialog-header"><div><span>Topic</span><h2 id="color-dialog-title">Bookmark color</h2></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={19} /></button></div>
-        <fieldset className="color-field color-dialog-options"><legend className="sr-only">Bookmark color</legend><div>{COLORS.map((option) => <button autoFocus={option === color} key={option} className={color === option ? "active" : ""} style={{ background: option }} onClick={() => onChange(option)} aria-label={`Use ${option}`}>{color === option && <Check size={18} strokeWidth={3} />}</button>)}</div></fieldset>
+        <div className="color-dialog-header"><div><span>Topic</span><h2 id="color-dialog-title">Color</h2></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={19} /></button></div>
+        <fieldset className="color-field color-dialog-options"><legend className="sr-only">Color</legend><div>{COLORS.map((option) => <button autoFocus={option === color} key={option} className={color === option ? "active" : ""} style={{ background: option }} onClick={() => onChange(option)} aria-label={`Use ${option}`}>{color === option && <Check size={18} strokeWidth={3} />}</button>)}</div></fieldset>
         <div className="dialog-actions color-dialog-actions"><button className="quiet-button" onClick={onClose}>Cancel</button><button className="primary-button" onClick={onSave}>Save color</button></div>
       </section>
     </div>
