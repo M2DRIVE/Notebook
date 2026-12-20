@@ -1,12 +1,12 @@
 "use client";
 
 import {
-  ArrowLeft, Check, GripHorizontal, Layers3, LayoutGrid, MoreHorizontal, Plus, Settings2,
+  Check, GripHorizontal, Layers3, LayoutGrid, MoreHorizontal, Plus, Settings2,
   Trash2, Type, X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
-import type { CSSProperties, DragEvent, MouseEvent, PointerEvent } from "react";
+import type { CSSProperties, DragEvent, MouseEvent, PointerEvent, UIEvent } from "react";
 
 type Topic = { id: number; name: string; color: string; sortOrder: number };
 type Sticky = { id: number; topicId: number; content: string; sortOrder: number };
@@ -29,7 +29,22 @@ async function request(action: string, payload: Record<string, unknown> = {}) {
 }
 
 function NotebookLogo() {
-  return <img className="notebook-logo" src="/notebook-icon-v3.svg" alt="" aria-hidden="true" />;
+  return (
+    <svg className="notebook-logo" viewBox="0 0 128 128" aria-hidden="true">
+      <rect x="1" y="1" width="126" height="126" rx="26" fill="#0b0d11" stroke="#262b33" strokeWidth="2" />
+      <rect x="76" y="8" width="38" height="112" rx="16" fill="#f1f2f2" />
+      <rect x="80" y="12" width="5" height="104" rx="2.5" fill="#d7d9dc" />
+      <rect x="91" y="19" width="29" height="22" rx="8" fill="#ff6c61" />
+      <rect x="91" y="44" width="29" height="22" rx="8" fill="#4fd59c" />
+      <rect x="91" y="69" width="29" height="22" rx="8" fill="#5d9df5" />
+      <rect x="91" y="94" width="29" height="22" rx="8" fill="#b276f1" />
+      <rect x="8" y="7" width="102" height="114" rx="20" fill="#17191e" stroke="#252a32" strokeWidth="2" />
+      <path d="M19 8v112" stroke="#101217" strokeWidth="8" opacity=".9" />
+      <path d="M25 8v112" stroke="#20232a" strokeWidth="2" opacity=".65" />
+      <rect x="31" y="35" width="45" height="16" rx="3" fill="#22262d" />
+      <path d="M32 36h43" stroke="#2d323a" strokeLinecap="round" />
+    </svg>
+  );
 }
 
 function SharpGearIcon({ size = 20 }: { size?: number }) {
@@ -86,6 +101,14 @@ export default function NotebookApp() {
   const keepWritingAfterBlur = useRef(false);
   const cancelTopicTitleEdit = useRef(false);
   const cancelSidebarRename = useRef(false);
+  const topicBackOffsetRef = useRef(0);
+  const topicBackFrame = useRef<number | null>(null);
+  const workspaceShellRef = useRef<HTMLElement | null>(null);
+  const topicHomeUnderlayRef = useRef<HTMLElement | null>(null);
+  const homeScrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suppressTopicPageClickUntil = useRef(0);
+  const topicBackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const topicBackGesture = useRef<{ pointerId: number; startX: number; startY: number; startTime: number; horizontal: boolean } | null>(null);
   const writingExitGesture = useRef<{
     pointerId: number;
     startX: number;
@@ -125,6 +148,9 @@ export default function NotebookApp() {
       runningCardAnimations.current.forEach((animation) => animation.cancel());
       runningCardAnimations.current = [];
       if (writingTransitionTimer.current) clearTimeout(writingTransitionTimer.current);
+      if (topicBackTimer.current) clearTimeout(topicBackTimer.current);
+      if (topicBackFrame.current !== null) cancelAnimationFrame(topicBackFrame.current);
+      if (homeScrollTimer.current) clearTimeout(homeScrollTimer.current);
       if (topicTouchMoveBlocker.current) document.removeEventListener("touchmove", topicTouchMoveBlocker.current);
       if (cardTouchMoveBlocker.current) document.removeEventListener("touchmove", cardTouchMoveBlocker.current);
     };
@@ -478,6 +504,114 @@ export default function NotebookApp() {
     setSidebarMenu(null);
     setActiveTopicId(topicId);
     setCardIndex(0);
+  }
+
+  function handleHomeScroll(event: UIEvent<HTMLElement>) {
+    const home = event.currentTarget;
+    const indicator = home.querySelector<HTMLElement>(".home-scroll-indicator");
+    if (!indicator || home.scrollHeight <= home.clientHeight) return;
+    const trackHeight = Math.max(1, home.clientHeight - 78);
+    const thumbHeight = Math.max(28, trackHeight * (home.clientHeight / home.scrollHeight));
+    const scrollRange = Math.max(1, home.scrollHeight - home.clientHeight);
+    const thumbTop = (home.scrollTop / scrollRange) * (trackHeight - thumbHeight);
+    indicator.style.setProperty("--home-scroll-thumb-height", `${thumbHeight}px`);
+    indicator.style.setProperty("--home-scroll-thumb-top", `${thumbTop}px`);
+    home.classList.add("is-scrolling");
+    if (homeScrollTimer.current) clearTimeout(homeScrollTimer.current);
+    homeScrollTimer.current = setTimeout(() => {
+      home.classList.remove("is-scrolling");
+      homeScrollTimer.current = null;
+    }, 350);
+  }
+
+  function startTopicBackSwipe(event: PointerEvent<HTMLElement>) {
+    if (event.pointerType === "mouse" || !window.matchMedia("(max-width: 760px)").matches || writingCardId !== null) return;
+    const target = event.target as HTMLElement;
+    if (target.closest(".dialog-backdrop, .notecard-section, .sticky-section, input, textarea")) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    topicBackGesture.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, startTime: performance.now(), horizontal: false };
+    topicBackOffsetRef.current = 0;
+  }
+
+  function moveTopicBackSwipe(event: PointerEvent<HTMLElement>) {
+    const gesture = topicBackGesture.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    const dx = event.clientX - gesture.startX;
+    const dy = event.clientY - gesture.startY;
+    if (!gesture.horizontal) {
+      if (Math.hypot(dx, dy) < 9) return;
+      if (dx <= 0 || dx < Math.abs(dy) * 1.15) {
+        topicBackGesture.current = null;
+        return;
+      }
+      gesture.horizontal = true;
+      topicHomeUnderlayRef.current?.classList.remove("is-topic-back-settling", "is-topic-back-leaving");
+      topicHomeUnderlayRef.current?.classList.add("is-topic-back-dragging");
+    }
+    event.preventDefault();
+    const offset = Math.min(window.innerWidth, Math.max(0, dx));
+    topicBackOffsetRef.current = offset;
+    if (topicBackFrame.current === null) {
+      topicBackFrame.current = requestAnimationFrame(() => {
+        const homeSurface = topicHomeUnderlayRef.current;
+        if (homeSurface) homeSurface.style.transform = `translate3d(${topicBackOffsetRef.current - window.innerWidth}px, 0, 0)`;
+        topicBackFrame.current = null;
+      });
+    }
+  }
+
+  function finishTopicBackSwipe(event: PointerEvent<HTMLElement>) {
+    const gesture = topicBackGesture.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    if (topicBackFrame.current !== null) {
+      cancelAnimationFrame(topicBackFrame.current);
+      topicBackFrame.current = null;
+    }
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    topicBackGesture.current = null;
+    const elapsed = Math.max(1, performance.now() - gesture.startTime);
+    const velocity = topicBackOffsetRef.current / elapsed;
+    const shouldLeave = gesture.horizontal && (topicBackOffsetRef.current > Math.min(110, window.innerWidth * .28) || velocity > .65);
+    if (gesture.horizontal) suppressTopicPageClickUntil.current = Date.now() + 350;
+    const homeSurface = topicHomeUnderlayRef.current;
+    homeSurface?.classList.remove("is-topic-back-dragging");
+    if (!shouldLeave) {
+      homeSurface?.classList.add("is-topic-back-settling");
+      topicBackOffsetRef.current = 0;
+      homeSurface?.style.removeProperty("transform");
+      if (topicBackTimer.current) clearTimeout(topicBackTimer.current);
+      topicBackTimer.current = setTimeout(() => {
+        homeSurface?.classList.remove("is-topic-back-settling");
+        topicBackTimer.current = null;
+      }, 200);
+      return;
+    }
+    homeSurface?.classList.add("is-topic-back-leaving");
+    homeSurface?.style.removeProperty("transform");
+    if (topicBackTimer.current) clearTimeout(topicBackTimer.current);
+    topicBackTimer.current = setTimeout(() => {
+      setActiveTopicId(null);
+      topicBackOffsetRef.current = 0;
+      topicBackTimer.current = null;
+    }, 200);
+  }
+
+  function cancelTopicBackSwipe(event: PointerEvent<HTMLElement>) {
+    if (topicBackGesture.current?.pointerId !== event.pointerId) return;
+    if (topicBackFrame.current !== null) {
+      cancelAnimationFrame(topicBackFrame.current);
+      topicBackFrame.current = null;
+    }
+    topicBackGesture.current = null;
+    topicHomeUnderlayRef.current?.classList.remove("is-topic-back-dragging");
+    topicHomeUnderlayRef.current?.classList.add("is-topic-back-settling");
+    topicBackOffsetRef.current = 0;
+    topicHomeUnderlayRef.current?.style.removeProperty("transform");
+    if (topicBackTimer.current) clearTimeout(topicBackTimer.current);
+    topicBackTimer.current = setTimeout(() => {
+      topicHomeUnderlayRef.current?.classList.remove("is-topic-back-settling");
+      topicBackTimer.current = null;
+    }, 200);
   }
 
   async function deleteTopic(topic: Topic) {
@@ -975,7 +1109,7 @@ export default function NotebookApp() {
 
   if (!activeTopic) {
     return (
-      <main className="home-shell">
+      <main className="home-shell" onScroll={handleHomeScroll}>
         <header className="home-header">
           <div className="brand-lockup"><NotebookLogo /><span>Notebook</span></div>
           <button className="icon-button home-settings" aria-label="Open settings" onClick={() => setSettingsOpen(true)}><SharpGearIcon /></button>
@@ -995,6 +1129,7 @@ export default function NotebookApp() {
             <button className="topic-card new-topic-card" onClick={createTopic} aria-label="Create topic"><Plus size={25} /></button>
           </div>
         </section>
+        <span className="home-scroll-indicator" aria-hidden="true" />
         {editingTopic && <TopicDialog topic={editingTopic} onChange={setEditingTopic} onSave={saveTopic} onDelete={deleteTopic} onClose={() => setEditingTopic(null)} />}
         {creatingTopic && <CreateTopicDialog draft={creatingTopic} pending={creatingTopicPending} onChange={setCreatingTopic} onCreate={confirmCreateTopic} onClose={() => { if (!creatingTopicPending) setCreatingTopic(null); }} />}
         {settingsOpen && <SettingsPlaceholder onClose={() => setSettingsOpen(false)} />}
@@ -1013,7 +1148,20 @@ export default function NotebookApp() {
   const canSwipeCards = topicCards.length > 1;
   const sidebarMenuTopic = sidebarMenu ? data.topics.find((topic) => topic.id === sidebarMenu.topicId) ?? null : null;
   return (
-    <main className={`workspace-shell ${writingActive ? "is-writing-active" : ""} ${writingMode ? "is-writing" : ""}`} style={{ "--topic-color": activeTopic.color } as CSSProperties}>
+    <>
+    <main ref={topicHomeUnderlayRef} className="home-shell topic-home-underlay" aria-hidden="true">
+      <header className="home-header">
+        <div className="brand-lockup"><NotebookLogo /><span>Notebook</span></div>
+        <span className="icon-button home-settings"><SharpGearIcon /></span>
+      </header>
+      <section className="home-content">
+        <div className="topic-grid">
+          {data.topics.map((topic) => <div className="topic-card" key={topic.id}><span className="topic-accent" style={{ background: topic.color }} /><span className="topic-card-copy"><strong>{topic.name}</strong></span><span className="icon-button"><MoreHorizontal size={20} /></span></div>)}
+          <div className="topic-card new-topic-card"><Plus size={25} /></div>
+        </div>
+      </section>
+    </main>
+    <main ref={workspaceShellRef} className={`workspace-shell ${writingActive ? "is-writing-active" : ""} ${writingMode ? "is-writing" : ""}`} style={{ "--topic-color": activeTopic.color } as CSSProperties} onClickCapture={(event) => { if (Date.now() < suppressTopicPageClickUntil.current) { event.preventDefault(); event.stopPropagation(); } }} onPointerDown={startTopicBackSwipe} onPointerMove={moveTopicBackSwipe} onPointerUp={finishTopicBackSwipe} onPointerCancel={cancelTopicBackSwipe}>
       <aside className="workspace-sidebar">
         <button className="brand-lockup sidebar-brand" onClick={() => setActiveTopicId(null)}><NotebookLogo /><span>Notebook</span></button>
         <nav className="topic-nav">{data.topics.map((topic) => <div key={topic.id} className={`sidebar-topic-row ${sidebarMenu?.topicId === topic.id ? "menu-open" : ""} ${renamingSidebarTopicId === topic.id ? "renaming" : ""}`}>
@@ -1026,7 +1174,7 @@ export default function NotebookApp() {
       {sidebarMenu && sidebarMenuTopic && createPortal(<div className="sidebar-topic-menu" role="menu" style={{ top: sidebarMenu.top, left: sidebarMenu.left, transform: sidebarMenu.opensUp ? "translateY(-100%)" : undefined }}><button role="menuitem" onClick={() => startSidebarRename(sidebarMenuTopic)}><Type size={15} /> Rename</button><button className="danger" role="menuitem" onClick={() => { setSidebarMenu(null); void deleteTopic(sidebarMenuTopic); }}><Trash2 size={15} /> Delete</button></div>, document.body)}
       <section className="workspace-main">
         <header className="workspace-header">
-          <div><button className="mobile-back" onClick={() => setActiveTopicId(null)}><ArrowLeft size={18} /> Topics</button><div className="topic-title-row"><button className="topic-symbol" aria-label="Change topic color" title="Change topic color" onClick={() => setTopicColorDraft(activeTopic.color)} />{topicTitleDraft === null ? <button className="topic-title-button" aria-label="Edit topic name" title="Edit topic name" onClick={() => { cancelTopicTitleEdit.current = false; setTopicTitleDraft(activeTopic.name); }}><h1>{activeTopic.name}</h1></button> : <input className="topic-title-input" autoFocus aria-label="Topic name" value={topicTitleDraft} maxLength={60} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setTopicTitleDraft(event.target.value)} onBlur={commitTopicTitle} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } else if (event.key === "Escape") { event.preventDefault(); cancelTopicTitleEdit.current = true; event.currentTarget.blur(); } }} />}</div></div>
+          <div><div className="topic-title-row"><button className="topic-symbol" aria-label="Change topic color" title="Change topic color" onClick={() => setTopicColorDraft(activeTopic.color)} />{topicTitleDraft === null ? <button className="topic-title-button" aria-label="Edit topic name" title="Edit topic name" onClick={() => { cancelTopicTitleEdit.current = false; setTopicTitleDraft(activeTopic.name); }}><h1>{activeTopic.name}</h1></button> : <input className="topic-title-input" autoFocus aria-label="Topic name" value={topicTitleDraft} maxLength={60} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setTopicTitleDraft(event.target.value)} onBlur={commitTopicTitle} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } else if (event.key === "Escape") { event.preventDefault(); cancelTopicTitleEdit.current = true; event.currentTarget.blur(); } }} />}</div></div>
           <div className="header-actions"><button className="icon-button" aria-label="Topic settings" onClick={() => setTopicSettingsOpen(true)}><Settings2 size={19} /></button></div>
         </header>
         {error && <div className="error-banner workspace-error">{error}<button onClick={() => setError("")}><X size={16} /></button></div>}
@@ -1067,6 +1215,7 @@ export default function NotebookApp() {
       {topicColorDraft !== null && <TopicColorDialog color={topicColorDraft} onChange={setTopicColorDraft} onSave={commitTopicColor} onClose={() => setTopicColorDraft(null)} />}
       {creatingTopic && <CreateTopicDialog draft={creatingTopic} pending={creatingTopicPending} onChange={setCreatingTopic} onCreate={confirmCreateTopic} onClose={() => { if (!creatingTopicPending) setCreatingTopic(null); }} />}
     </main>
+    </>
   );
 }
 
