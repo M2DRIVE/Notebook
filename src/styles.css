@@ -124,10 +124,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .notecard-add { top: auto; right: max(34px, calc((100% - 590px) / 2 + 10px)); bottom: 36px; transition: opacity .2s ease, transform .3s ease, background .15s ease, border-color .15s ease; }
 .notecard-add-mobile { display: none; }
 .deck-wrap.is-writing .notecard-add { opacity: 0; pointer-events: none; transform: translateY(8px); }
-.card-view-toggle { position: absolute; z-index: 10; top: 0; left: 24px; display: flex; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: #101318; }
-.card-view-toggle button { width: 31px; height: 29px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 7px; background: transparent; color: #666e79; cursor: pointer; transition: color .15s ease, background .15s ease, transform .15s ease; }
-.card-view-toggle button:hover { color: #c3c7ce; transform: scale(1.06); }
-.card-view-toggle button.active { background: rgba(255,255,255,.08); color: #e3e5e8; }
 .section-heading { min-height: 38px; display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-bottom: 22px; }
 .section-heading > div { display: flex; align-items: center; gap: 9px; }
 .section-heading h2 { margin: 0; font-size: .95rem; font-weight: 650; }
@@ -237,6 +233,15 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .settings-placeholder svg { margin-bottom: 15px; color: #9097a2; }
 .settings-placeholder strong { color: #d7dae0; font-size: .95rem; }
 .settings-placeholder p { max-width: 270px; margin: 7px 0 0; font-size: .82rem; line-height: 1.5; }
+.topic-setting-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 17px; border: 1px solid var(--line); border-radius: 13px; background: rgba(255,255,255,.018); }
+.topic-setting-row > div:first-child { min-width: 0; }
+.topic-setting-row strong { display: block; color: #d9dce1; font-size: .88rem; }
+.topic-view-options { display: flex; flex: none; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: #101318; }
+.topic-view-options button { height: 31px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #717883; font-size: .75rem; cursor: pointer; }
+.topic-view-options button:hover { color: #c3c7ce; }
+.topic-view-options button.active { background: rgba(255,255,255,.08); color: #e3e5e8; }
+.topic-settings-future { min-height: 58px; display: flex; align-items: center; justify-content: center; gap: 9px; margin-top: 12px; border: 1px dashed rgba(255,255,255,.09); border-radius: 12px; color: #656c76; }
+.topic-settings-future span { font-size: .75rem; }
 .color-dialog { width: min(430px, 100%); padding: 25px; }
 .color-dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 25px; }
 .color-dialog-header span { display: block; margin-bottom: 4px; color: #747b87; font-size: .68rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
@@ -282,7 +287,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .topic-title-input { width: min(68vw, 430px); height: 46px; transform: translateY(-3px); padding-inline: 9px; }
   .workspace-grid { gap: 26px; padding-top: 23px; transition: padding-top .36s cubic-bezier(.2,.82,.28,1); }
   .notecard-section { transition: padding-top .36s cubic-bezier(.2,.82,.28,1); }
-  .card-view-toggle { left: 12px; }
   .section-heading { margin-bottom: 15px; }
   .section-heading > button { font-size: 0; }.section-heading > button svg { margin: 0; }
   .deck-wrap { height: clamp(340px, 39dvh, 390px); min-height: 0; padding: 0 12px 18px; transition-property: height, padding; }
@@ -315,6 +319,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .dialog-backdrop { padding: 14px; }
   .topic-dialog { padding: 62px 20px 20px; }
   .color-dialog { padding: 20px; }
+  .topic-setting-row { align-items: stretch; flex-direction: column; }
+  .topic-view-options { align-self: stretch; }
+  .topic-view-options button { flex: 1; justify-content: center; }
   .dialog-actions { align-items: center; flex-direction: row; gap: 6px; }
   .dialog-actions > div { min-width: 0; justify-content: flex-end; gap: 4px; }
   .danger-button, .quiet-button { min-height: 40px; flex: none; gap: 5px; padding-inline: 7px; font-size: .88rem; white-space: nowrap; }

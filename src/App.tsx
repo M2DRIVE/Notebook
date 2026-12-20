@@ -286,6 +286,11 @@ export default function NotebookApp() {
     void updateTopicAppearance({ ...topic, name });
   }
 
+  function changeCardView(view: "deck" | "grid") {
+    if (writingCardId !== null) closeCardWriting(writingCardId);
+    setCardView(view);
+  }
+
   function toggleSidebarTopicMenu(event: MouseEvent<HTMLButtonElement>, topicId: number) {
     if (sidebarMenu?.topicId === topicId) {
       setSidebarMenu(null);
@@ -1006,7 +1011,6 @@ export default function NotebookApp() {
         {error && <div className="error-banner workspace-error">{error}<button onClick={() => setError("")}><X size={16} /></button></div>}
         <div className={`workspace-grid ${writingMode ? "is-writing" : ""}`}>
           <section className="notecard-section">
-            {topicCards.length > 0 && !writingMode && <div className="card-view-toggle" role="group" aria-label="Notecard view"><button className={cardView === "deck" ? "active" : ""} onClick={() => setCardView("deck")} aria-label="Swipe view" aria-pressed={cardView === "deck"}><Layers3 size={17} /></button><button className={cardView === "grid" ? "active" : ""} onClick={() => setCardView("grid")} aria-label="Grid view" aria-pressed={cardView === "grid"}><LayoutGrid size={17} /></button></div>}
             {topicCards.length > 0 && cardView === "deck" && <button className="section-add notecard-add notecard-add-mobile" onClick={createCard} aria-label="Create notecard"><Plus size={18} /></button>}
             {topicCards.length ? (
               cardView === "grid" ? <div className="notecard-grid">
@@ -1038,7 +1042,7 @@ export default function NotebookApp() {
         </div>
       </section>
       {editingTopic && <TopicDialog topic={editingTopic} onChange={setEditingTopic} onSave={saveTopic} onDelete={deleteTopic} onClose={() => setEditingTopic(null)} />}
-      {topicSettingsOpen && <TopicSettingsPlaceholder onClose={() => setTopicSettingsOpen(false)} />}
+      {topicSettingsOpen && <TopicSettingsPlaceholder cardView={cardView} onCardViewChange={changeCardView} onClose={() => setTopicSettingsOpen(false)} />}
       {topicColorDraft !== null && <TopicColorDialog color={topicColorDraft} onChange={setTopicColorDraft} onSave={commitTopicColor} onClose={() => setTopicColorDraft(null)} />}
       {creatingTopic && <CreateTopicDialog draft={creatingTopic} pending={creatingTopicPending} onChange={setCreatingTopic} onCreate={confirmCreateTopic} onClose={() => { if (!creatingTopicPending) setCreatingTopic(null); }} />}
     </main>
@@ -1069,12 +1073,13 @@ function SettingsPlaceholder({ onClose }: { onClose: () => void }) {
   );
 }
 
-function TopicSettingsPlaceholder({ onClose }: { onClose: () => void }) {
+function TopicSettingsPlaceholder({ cardView, onCardViewChange, onClose }: { cardView: "deck" | "grid"; onCardViewChange: (view: "deck" | "grid") => void; onClose: () => void }) {
   return (
     <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}>
       <section className="topic-dialog settings-dialog" role="dialog" aria-modal="true" aria-labelledby="topic-settings-placeholder-title">
         <div className="settings-dialog-header"><div><span>Topic</span><h2 id="topic-settings-placeholder-title">Settings</h2></div><button autoFocus className="icon-button" onClick={onClose} onKeyDown={(event) => { if (event.key === "Escape") onClose(); }} aria-label="Close settings"><X size={19} /></button></div>
-        <div className="settings-placeholder"><Settings2 size={25} aria-hidden="true" /><strong>More settings are coming later</strong><p>This space is ready for future topic preferences.</p></div>
+        <div className="topic-setting-row"><div><strong>Notecard layout</strong></div><div className="topic-view-options" role="group" aria-label="Notecard layout"><button className={cardView === "deck" ? "active" : ""} aria-pressed={cardView === "deck"} onClick={() => onCardViewChange("deck")}><Layers3 size={17} /> Swipe</button><button className={cardView === "grid" ? "active" : ""} aria-pressed={cardView === "grid"} onClick={() => onCardViewChange("grid")}><LayoutGrid size={17} /> Grid</button></div></div>
+        <div className="topic-settings-future"><Settings2 size={20} aria-hidden="true" /><span>More topic settings will appear here later.</span></div>
       </section>
     </div>
   );
