@@ -161,6 +161,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .card-body-scroll::-webkit-scrollbar-thumb:hover { background: #6b727d; }
 
 @media (min-width: 761px) {
+  .workspace-shell.is-writing-active { overflow-y: auto; }
   .deck-wrap { overflow: visible; }
   .card-deck.is-writing .card-body-scroll { margin-bottom: 40px; }
 }
