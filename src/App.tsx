@@ -5,8 +5,8 @@ import {
   Trash2, Type, X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
-import type { CSSProperties, DragEvent, PointerEvent } from "react";
+import { createPortal, flushSync } from "react-dom";
+import type { CSSProperties, DragEvent, MouseEvent, PointerEvent } from "react";
 
 type Topic = { id: number; name: string; color: string; sortOrder: number };
 type Sticky = { id: number; topicId: number; content: string; sortOrder: number };
@@ -66,6 +66,9 @@ export default function NotebookApp() {
   const [writingExpanded, setWritingExpanded] = useState(false);
   const [draggedTopicId, setDraggedTopicId] = useState<number | null>(null);
   const [topicDropTarget, setTopicDropTarget] = useState<number | null>(null);
+  const [sidebarMenu, setSidebarMenu] = useState<{ topicId: number; top: number; left: number; opensUp: boolean } | null>(null);
+  const [renamingSidebarTopicId, setRenamingSidebarTopicId] = useState<number | null>(null);
+  const [sidebarRenameDraft, setSidebarRenameDraft] = useState("");
   const dragStart = useRef({ x: 0, y: 0, time: 0 });
   const dragXRef = useRef(0);
   const cardDragActive = useRef(false);
@@ -82,6 +85,7 @@ export default function NotebookApp() {
   const writingTransitionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const keepWritingAfterBlur = useRef(false);
   const cancelTopicTitleEdit = useRef(false);
+  const cancelSidebarRename = useRef(false);
   const writingExitGesture = useRef<{
     pointerId: number;
     startX: number;
@@ -169,6 +173,17 @@ export default function NotebookApp() {
   }, [writingCardId, writingExpanded]);
 
   useEffect(() => {
+    if (!sidebarMenu) return;
+    const closeSidebarMenu = (event: globalThis.PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest(".sidebar-topic-menu, .sidebar-topic-actions")) return;
+      setSidebarMenu(null);
+    };
+    document.addEventListener("pointerdown", closeSidebarMenu);
+    return () => document.removeEventListener("pointerdown", closeSidebarMenu);
+  }, [sidebarMenu]);
+
+  useEffect(() => {
     if (!writingExpanded || writingCardId === null) return;
     const exitWithEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -252,6 +267,40 @@ export default function NotebookApp() {
     setTopicColorDraft(null);
     if (color === activeTopic.color) return;
     void updateTopicAppearance({ ...activeTopic, color });
+  }
+
+  function startSidebarRename(topic: Topic) {
+    cancelSidebarRename.current = false;
+    setSidebarMenu(null);
+    setSidebarRenameDraft(topic.name);
+    setRenamingSidebarTopicId(topic.id);
+  }
+
+  function finishSidebarRename(topic: Topic) {
+    if (renamingSidebarTopicId !== topic.id) return;
+    const cancelled = cancelSidebarRename.current;
+    cancelSidebarRename.current = false;
+    const name = sidebarRenameDraft.trim();
+    setRenamingSidebarTopicId(null);
+    if (cancelled || !name || name === topic.name) return;
+    void updateTopicAppearance({ ...topic, name });
+  }
+
+  function toggleSidebarTopicMenu(event: MouseEvent<HTMLButtonElement>, topicId: number) {
+    if (sidebarMenu?.topicId === topicId) {
+      setSidebarMenu(null);
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    const menuWidth = 132;
+    const menuHeight = 80;
+    const opensUp = rect.bottom + menuHeight + 10 > window.innerHeight;
+    setSidebarMenu({
+      topicId,
+      top: opensUp ? rect.top - 6 : rect.bottom + 6,
+      left: Math.min(rect.right + 8, window.innerWidth - menuWidth - 10),
+      opensUp,
+    });
   }
 
   async function saveTopicOrder(topicIds: number[]) {
@@ -421,6 +470,7 @@ export default function NotebookApp() {
 
   function openTopic(topicId: number) {
     if (Date.now() < suppressTopicClickUntil.current) return;
+    setSidebarMenu(null);
     setActiveTopicId(topicId);
     setCardIndex(0);
   }
@@ -928,13 +978,19 @@ export default function NotebookApp() {
   const dragProgress = Math.min(Math.abs(dragX) / 180, 1);
   const writingActive = writingCardId === topicCards[cardIndex]?.id;
   const writingMode = writingExpanded && writingActive;
+  const sidebarMenuTopic = sidebarMenu ? data.topics.find((topic) => topic.id === sidebarMenu.topicId) ?? null : null;
   return (
     <main className={`workspace-shell ${writingActive ? "is-writing-active" : ""} ${writingMode ? "is-writing" : ""}`} style={{ "--topic-color": activeTopic.color } as CSSProperties}>
       <aside className="workspace-sidebar">
         <button className="brand-lockup sidebar-brand" onClick={() => setActiveTopicId(null)}><NotebookLogo /><span>Notebook</span></button>
-        <nav className="topic-nav">{data.topics.map((topic) => <button key={topic.id} data-topic-id={topic.id} draggable className={`${topic.id === activeTopic.id ? "active" : ""} ${draggedTopicId === topic.id ? "dragging" : ""} ${topicDropTarget === topic.id && draggedTopicId !== topic.id ? "drag-over" : ""}`} aria-grabbed={draggedTopicId === topic.id} onDragStart={(event) => beginTopicDrag(event, topic.id)} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }} onDragEnter={(event) => enterTopicDropZone(event, topic.id)} onDrop={(event) => dropTopic(event, topic.id)} onDragEnd={finishTopicDrag} onPointerDown={(event) => beginTopicPointerDrag(event, topic.id)} onPointerMove={moveTopicPointerDrag} onPointerUp={endTopicPointerDrag} onPointerCancel={cancelTopicPointerDrag} onClick={() => openTopic(topic.id)}><span style={{ background: topic.color }} /><em>{topic.name}</em></button>)}</nav>
+        <nav className="topic-nav">{data.topics.map((topic) => <div key={topic.id} className={`sidebar-topic-row ${sidebarMenu?.topicId === topic.id ? "menu-open" : ""} ${renamingSidebarTopicId === topic.id ? "renaming" : ""}`}>
+          <button data-topic-id={topic.id} draggable={renamingSidebarTopicId !== topic.id} className={`sidebar-topic-main ${topic.id === activeTopic.id ? "active" : ""} ${draggedTopicId === topic.id ? "dragging" : ""} ${topicDropTarget === topic.id && draggedTopicId !== topic.id ? "drag-over" : ""}`} aria-grabbed={draggedTopicId === topic.id} onDragStart={(event) => beginTopicDrag(event, topic.id)} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }} onDragEnter={(event) => enterTopicDropZone(event, topic.id)} onDrop={(event) => dropTopic(event, topic.id)} onDragEnd={finishTopicDrag} onPointerDown={(event) => beginTopicPointerDrag(event, topic.id)} onPointerMove={moveTopicPointerDrag} onPointerUp={endTopicPointerDrag} onPointerCancel={cancelTopicPointerDrag} onClick={() => openTopic(topic.id)} disabled={renamingSidebarTopicId === topic.id}><span style={{ background: topic.color }} />{renamingSidebarTopicId !== topic.id && <em>{topic.name}</em>}</button>
+          {renamingSidebarTopicId === topic.id && <input className="sidebar-rename-input" autoFocus aria-label={`Rename ${topic.name}`} value={sidebarRenameDraft} maxLength={60} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()} onChange={(event) => setSidebarRenameDraft(event.target.value)} onBlur={() => finishSidebarRename(topic)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } else if (event.key === "Escape") { event.preventDefault(); cancelSidebarRename.current = true; event.currentTarget.blur(); } }} />}
+          <button className="sidebar-topic-actions" aria-label={`Actions for ${topic.name}`} aria-expanded={sidebarMenu?.topicId === topic.id} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); toggleSidebarTopicMenu(event, topic.id); }}><MoreHorizontal size={17} /></button>
+        </div>)}</nav>
         <button className="sidebar-new" onClick={createTopic} aria-label="Create topic"><Plus size={18} /></button>
       </aside>
+      {sidebarMenu && sidebarMenuTopic && createPortal(<div className="sidebar-topic-menu" role="menu" style={{ top: sidebarMenu.top, left: sidebarMenu.left, transform: sidebarMenu.opensUp ? "translateY(-100%)" : undefined }}><button role="menuitem" onClick={() => startSidebarRename(sidebarMenuTopic)}><Type size={15} /> Rename</button><button className="danger" role="menuitem" onClick={() => { setSidebarMenu(null); void deleteTopic(sidebarMenuTopic); }}><Trash2 size={15} /> Delete</button></div>, document.body)}
       <section className="workspace-main">
         <header className="workspace-header">
           <div><button className="mobile-back" onClick={() => setActiveTopicId(null)}><ArrowLeft size={18} /> Topics</button><div className="topic-title-row"><button className="topic-symbol" aria-label="Change topic color" title="Change topic color" onClick={() => setTopicColorDraft(activeTopic.color)} />{topicTitleDraft === null ? <button className="topic-title-button" aria-label="Edit topic name" title="Edit topic name" onClick={() => { cancelTopicTitleEdit.current = false; setTopicTitleDraft(activeTopic.name); }}><h1>{activeTopic.name}</h1></button> : <input className="topic-title-input" autoFocus aria-label="Topic name" value={topicTitleDraft} maxLength={60} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setTopicTitleDraft(event.target.value)} onBlur={commitTopicTitle} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } else if (event.key === "Escape") { event.preventDefault(); cancelTopicTitleEdit.current = true; event.currentTarget.blur(); } }} />}</div></div>

@@ -73,14 +73,30 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .workspace-sidebar { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; padding: 24px 15px; border-right: 1px solid var(--line); background: rgba(10,12,15,.73); backdrop-filter: blur(16px); }
 .sidebar-brand { width: 100%; padding: 0 8px 25px; border: 0; border-bottom: 1px solid var(--line); background: transparent; text-align: left; cursor: pointer; }
 .topic-nav { display: flex; flex-direction: column; gap: 5px; margin-top: 20px; overflow-x: hidden; overflow-y: auto; }
-.topic-nav button { position: relative; width: 100%; min-height: 43px; display: flex; align-items: center; gap: 13px; padding: 0 12px 0 0; overflow: hidden; touch-action: pan-y; -webkit-touch-callout: none; user-select: none; border: 1px solid transparent; border-radius: 11px; background: transparent; color: #9299a4; cursor: grab; transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease, background .16s ease, opacity .16s ease; }
-.topic-nav button:active { cursor: grabbing; }
-.topic-nav button:hover { background: rgba(255,255,255,.035); color: #d8dbe0; }
-.topic-nav button.active { border-color: var(--line); background: rgba(255,255,255,.06); color: white; }
-.topic-nav button.dragging { z-index: 6; opacity: .96; transform: translateY(-2px) scale(1.025); border-color: rgba(255,255,255,.28); background: #171a20; box-shadow: 0 12px 28px rgba(0,0,0,.44); }
-.topic-nav button.drag-over { border-color: rgba(255,255,255,.3); background: rgba(255,255,255,.09); }
-.topic-nav button span { width: 32px; height: 43px; align-self: stretch; flex: none; border-radius: 10px 0 0 10px; }
-.topic-nav button em { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-size: .91rem; }
+.sidebar-topic-row { position: relative; flex: none; overflow: visible; }
+.topic-nav .sidebar-topic-main { position: relative; width: 100%; min-height: 43px; display: flex; align-items: center; gap: 13px; padding: 0 42px 0 0; overflow: hidden; touch-action: pan-y; -webkit-touch-callout: none; user-select: none; border: 1px solid transparent; border-radius: 11px; background: transparent; color: #9299a4; cursor: grab; transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease, background .16s ease, opacity .16s ease; }
+.topic-nav .sidebar-topic-main:active { cursor: grabbing; }
+.topic-nav .sidebar-topic-main:hover { background: rgba(255,255,255,.035); color: #d8dbe0; }
+.sidebar-topic-row:hover .sidebar-topic-main:not(.active) { background: rgba(255,255,255,.035); color: #d8dbe0; }
+.sidebar-topic-row:focus-within .sidebar-topic-main:not(.active) { background: rgba(255,255,255,.035); color: #d8dbe0; }
+.sidebar-topic-row.menu-open .sidebar-topic-main:not(.active) { background: rgba(255,255,255,.035); color: #d8dbe0; }
+.topic-nav .sidebar-topic-main.active { border-color: var(--line); background: rgba(255,255,255,.06); color: white; }
+.topic-nav .sidebar-topic-main.dragging { z-index: 6; opacity: .96; transform: translateY(-2px) scale(1.025); border-color: rgba(255,255,255,.28); background: #171a20; box-shadow: 0 12px 28px rgba(0,0,0,.44); }
+.topic-nav .sidebar-topic-main.drag-over { border-color: rgba(255,255,255,.3); background: rgba(255,255,255,.09); }
+.topic-nav .sidebar-topic-main > span { width: 32px; height: 43px; align-self: stretch; flex: none; border-radius: 10px 0 0 10px; }
+.topic-nav .sidebar-topic-main em { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-size: .91rem; }
+.topic-nav .sidebar-topic-actions { position: absolute; z-index: 4; top: 5px; right: 5px; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: transparent; color: #777e89; opacity: 0; pointer-events: none; cursor: pointer; transition: opacity .14s ease, color .14s ease, background .14s ease; }
+.sidebar-topic-row:hover .sidebar-topic-actions, .sidebar-topic-row:focus-within .sidebar-topic-actions, .sidebar-topic-row.menu-open .sidebar-topic-actions { opacity: 1; pointer-events: auto; }
+.sidebar-topic-row.menu-open .sidebar-topic-actions, .sidebar-topic-row.renaming .sidebar-topic-actions { color: white; }
+.topic-nav .sidebar-topic-actions:hover, .topic-nav .sidebar-topic-actions:focus, .topic-nav .sidebar-topic-actions:focus-visible { outline: 0; border: 0; background: transparent; box-shadow: none; color: white; }
+.sidebar-topic-menu { position: fixed; z-index: 60; width: 132px; padding: 5px; border: 1px solid rgba(255,255,255,.13); border-radius: 10px; background: #171a1f; box-shadow: 0 16px 38px rgba(0,0,0,.48); }
+.sidebar-topic-menu button { width: 100%; height: 34px; display: flex; align-items: center; gap: 9px; padding: 0 9px; border: 0; border-radius: 7px; background: transparent; color: #b0b5bd; font-size: .78rem; text-align: left; cursor: pointer; }
+.sidebar-topic-menu button:hover, .sidebar-topic-menu button:focus-visible { outline: 0; background: rgba(255,255,255,.06); color: white; }
+.sidebar-topic-menu button.danger { color: #d77b72; }
+.sidebar-topic-menu button.danger:hover { background: rgba(242,107,91,.09); color: #f08b80; }
+.sidebar-rename-input { position: absolute; z-index: 5; top: 50%; right: 42px; left: 46px; height: auto; min-height: 0; padding: 0; transform: translateY(-50%); border: 0; border-radius: 0; outline: 0; background: transparent; color: #d8dbe0; font-family: inherit; font-size: .91rem; font-style: normal; font-weight: inherit; line-height: normal; letter-spacing: inherit; }
+.sidebar-topic-main.active ~ .sidebar-rename-input { color: white; }
+.sidebar-rename-input:focus, .sidebar-rename-input:focus-visible { outline: 0; border: 0; box-shadow: none; }
 .sidebar-new { width: 100%; height: 43px; margin: 5px 0 0; display: grid; place-items: center; border: 1px dashed var(--line); border-radius: 11px; background: transparent; color: #858c97; cursor: pointer; }
 .sidebar-new:hover { border-color: rgba(255,255,255,.2); color: white; }
 .workspace-main { min-width: 0; padding: 0 clamp(24px, 4vw, 62px) 60px; }
