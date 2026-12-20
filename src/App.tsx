@@ -4,7 +4,7 @@ import {
   Check, GripHorizontal, Layers3, LayoutGrid, MoreHorizontal, PanelLeftClose,
   PanelLeftOpen, Plus, Settings2, StickyNote, Trash2, Type, X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import type { CSSProperties, DragEvent, MouseEvent, PointerEvent, UIEvent } from "react";
 
@@ -171,6 +171,15 @@ export default function NotebookApp() {
   useEffect(() => {
     if (cardIndex >= topicCards.length) setCardIndex(Math.max(0, topicCards.length - 1));
   }, [topicCards.length, cardIndex]);
+
+  useLayoutEffect(() => {
+    if (activeTopicId === null) return;
+    const workspace = workspaceShellRef.current;
+    if (workspace) {
+      workspace.scrollTop = 0;
+      workspace.scrollLeft = 0;
+    }
+  }, [activeTopicId]);
 
   useEffect(() => {
     const resizeBodies = () => {
