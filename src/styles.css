@@ -232,13 +232,17 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 
 /* Sticky notes */
 .sticky-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 220px)); justify-content: center; gap: 13px; align-content: start; }
-.sticky-card { position: relative; aspect-ratio: 1 / .92; min-height: 140px; overflow: hidden; border: 1px solid rgba(255,255,255,.1); border-radius: 15px; background: linear-gradient(145deg, #1a1d22, #14171b); }
+.sticky-card { position: relative; aspect-ratio: 1 / .92; min-height: 140px; overflow: hidden; border: 1px solid rgba(255,255,255,.1); border-radius: 15px; background: linear-gradient(145deg, #1a1d22, #14171b); transition: border-color .16s ease, box-shadow .16s ease, opacity .16s ease; }
+.sticky-card.dragging { z-index: 8; opacity: .94; border-color: rgba(255,255,255,.3); box-shadow: 0 18px 42px rgba(0,0,0,.48); will-change: transform; }
+.sticky-card.drag-over { border-color: color-mix(in srgb, var(--topic-color) 55%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--topic-color) 24%, transparent); }
+.sticky-drag-zone { position: absolute; z-index: 4; top: 0; right: 34px; left: 0; height: 18px; display: grid; place-items: center; padding: 0; touch-action: none; border: 0; background: transparent; color: #737a85; cursor: grab; }
+.sticky-drag-zone:active { cursor: grabbing; }
 .sticky-card:focus-within { border-color: color-mix(in srgb, var(--topic-color) 45%, transparent); }
 .sticky-card textarea { width: 100%; height: 100%; padding: 18px 17px 34px; resize: none; border: 0; outline: 0; background: transparent; color: #c6cad1; font-size: .88rem; line-height: 1.52; }
 .sticky-card textarea::placeholder { color: #5e6570; }
-.sticky-card > button { position: absolute; right: 9px; bottom: 8px; width: 29px; height: 29px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: #646b76; opacity: 0; pointer-events: none; cursor: pointer; transition: opacity .12s ease; }
-.sticky-card textarea:focus + button { opacity: 1; pointer-events: auto; }
-.sticky-card > button:hover { background: rgba(242,107,91,.08); color: #ee7d71; }
+.sticky-delete { position: absolute; right: 9px; bottom: 8px; width: 29px; height: 29px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: #646b76; opacity: 0; pointer-events: none; cursor: pointer; transition: opacity .12s ease; }
+.sticky-card textarea:focus + .sticky-delete { opacity: 1; pointer-events: auto; }
+.sticky-delete:hover { background: rgba(242,107,91,.08); color: #ee7d71; }
 .add-sticky { aspect-ratio: 1 / .92; min-height: 140px; display: grid; place-items: center; border: 1px dashed var(--line); border-radius: 15px; background: transparent; color: #666d78; cursor: pointer; }
 .add-sticky:hover { border-color: rgba(255,255,255,.2); color: #aab0ba; }
 

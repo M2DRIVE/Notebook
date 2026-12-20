@@ -19,6 +19,7 @@ type TopicDraft = Pick<Topic, "name" | "color">;
 const COLORS = ["#f26b5b", "#4ebc8b", "#5b9cf2", "#b783f4", "#e4a958", "#ec7aa9"];
 const TOPIC_LONG_PRESS_MS = 800;
 const TOPIC_CLICK_GUARD_MS = 200;
+const STICKY_LONG_PRESS_MS = 280;
 
 async function request(action: string, payload: Record<string, unknown> = {}) {
   const response = await fetch("/api/notebook", {
@@ -83,6 +84,8 @@ export default function NotebookApp() {
   const [writingExpanded, setWritingExpanded] = useState(false);
   const [gridEditorCardId, setGridEditorCardId] = useState<number | null>(null);
   const [gridEditorClosing, setGridEditorClosing] = useState(false);
+  const [draggedStickyId, setDraggedStickyId] = useState<number | null>(null);
+  const [stickyDropTarget, setStickyDropTarget] = useState<number | null>(null);
   const [draggedTopicId, setDraggedTopicId] = useState<number | null>(null);
   const [topicDropTarget, setTopicDropTarget] = useState<number | null>(null);
   const [sidebarMenu, setSidebarMenu] = useState<{ topicId: number; top: number; left: number; opensUp: boolean } | null>(null);
@@ -105,6 +108,8 @@ export default function NotebookApp() {
   const gridEditorLayer = useRef<HTMLDivElement | null>(null);
   const gridEditorOrigin = useRef<DOMRect | null>(null);
   const gridEditorAnimations = useRef<Animation[]>([]);
+  const stickyElements = useRef(new Map<number, HTMLElement>());
+  const stickyPointerDrag = useRef<{ pointerId: number; sourceId: number; targetId: number | null; startX: number; startY: number; active: boolean; timer: ReturnType<typeof setTimeout> | null; element: HTMLElement } | null>(null);
   const runningCardAnimations = useRef<Animation[]>([]);
   const writingTransitionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const keepWritingAfterBlur = useRef(false);
@@ -164,6 +169,7 @@ export default function NotebookApp() {
       if (homeScrollTimer.current) clearTimeout(homeScrollTimer.current);
       if (topicTouchMoveBlocker.current) document.removeEventListener("touchmove", topicTouchMoveBlocker.current);
       if (cardTouchMoveBlocker.current) document.removeEventListener("touchmove", cardTouchMoveBlocker.current);
+      if (stickyPointerDrag.current?.timer) clearTimeout(stickyPointerDrag.current.timer);
     };
   }, [load]);
 
@@ -734,6 +740,99 @@ export default function NotebookApp() {
       await request("deleteSticky", { id });
       setData((current) => ({ ...current, stickies: current.stickies.filter((note) => note.id !== id) }));
     } catch { setError("The sticky note could not be deleted."); }
+  }
+
+  function beginStickyPointerDrag(event: PointerEvent<HTMLButtonElement>, stickyId: number) {
+    if (stickyPointerDrag.current) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const element = stickyElements.current.get(stickyId);
+    if (!element) return;
+    const drag = { pointerId: event.pointerId, sourceId: stickyId, targetId: null as number | null, startX: event.clientX, startY: event.clientY, active: false, timer: null as ReturnType<typeof setTimeout> | null, element };
+    const activate = () => {
+      if (stickyPointerDrag.current !== drag) return;
+      drag.active = true;
+      drag.timer = null;
+      setDraggedStickyId(stickyId);
+      element.classList.add("dragging");
+    };
+    stickyPointerDrag.current = drag;
+    if (event.pointerType === "mouse") activate();
+    else drag.timer = setTimeout(activate, STICKY_LONG_PRESS_MS);
+  }
+
+  function moveStickyPointerDrag(event: PointerEvent<HTMLButtonElement>) {
+    const drag = stickyPointerDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    if (!drag.active) {
+      if (Math.hypot(dx, dy) > 9) {
+        if (drag.timer) clearTimeout(drag.timer);
+        stickyPointerDrag.current = null;
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+      return;
+    }
+    event.preventDefault();
+    drag.element.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(1.035)`;
+    const target = document.elementsFromPoint(event.clientX, event.clientY)
+      .map((element) => element.closest<HTMLElement>(".sticky-card"))
+      .find((element) => element && Number(element.dataset.stickyId) !== drag.sourceId);
+    const targetId = Number(target?.dataset.stickyId);
+    drag.targetId = Number.isSafeInteger(targetId) && targetId !== drag.sourceId ? targetId : null;
+    setStickyDropTarget(drag.targetId);
+  }
+
+  function endStickyPointerDrag(event: PointerEvent<HTMLButtonElement>) {
+    const drag = stickyPointerDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (drag.timer) clearTimeout(drag.timer);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    stickyPointerDrag.current = null;
+    drag.element.classList.remove("dragging");
+    drag.element.style.removeProperty("transform");
+    const targetId = drag.targetId;
+    setDraggedStickyId(null);
+    setStickyDropTarget(null);
+    if (drag.active && targetId !== null) reorderSticky(drag.sourceId, targetId);
+  }
+
+  function cancelStickyPointerDrag(event: PointerEvent<HTMLButtonElement>) {
+    const drag = stickyPointerDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (drag.timer) clearTimeout(drag.timer);
+    stickyPointerDrag.current = null;
+    drag.element.classList.remove("dragging");
+    drag.element.style.removeProperty("transform");
+    setDraggedStickyId(null);
+    setStickyDropTarget(null);
+  }
+
+  function reorderSticky(sourceId: number, targetId: number) {
+    if (!activeTopic) return;
+    const sourceIndex = topicStickies.findIndex((sticky) => sticky.id === sourceId);
+    const targetIndex = topicStickies.findIndex((sticky) => sticky.id === targetId);
+    if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) return;
+    const before = new Map<number, DOMRect>();
+    stickyElements.current.forEach((element, id) => before.set(id, element.getBoundingClientRect()));
+    const ordered = [...topicStickies];
+    const [moved] = ordered.splice(sourceIndex, 1);
+    ordered.splice(targetIndex, 0, moved);
+    const reordered = ordered.map((sticky, sortOrder) => ({ ...sticky, sortOrder }));
+    flushSync(() => setData((current) => ({ ...current, stickies: current.stickies.map((sticky) => reordered.find((item) => item.id === sticky.id) ?? sticky) })));
+    requestAnimationFrame(() => {
+      stickyElements.current.forEach((element, id) => {
+        const previous = before.get(id);
+        if (!previous) return;
+        const next = element.getBoundingClientRect();
+        const dx = previous.left - next.left;
+        const dy = previous.top - next.top;
+        if (dx || dy) element.animate([{ transform: `translate3d(${dx}px, ${dy}px, 0)` }, { transform: "translate3d(0, 0, 0)" }], { duration: 280, easing: "cubic-bezier(.2,.82,.28,1)" });
+      });
+    });
+    void request("reorderStickies", { topicId: activeTopic.id, stickyIds: reordered.map((sticky) => sticky.id) }).catch(() => setError("The sticky-note order could not be saved."));
   }
 
   async function createCard() {
@@ -1396,7 +1495,7 @@ export default function NotebookApp() {
           </section>}
           {showStickies && <section className="sticky-section">
             <div className="sticky-grid">
-              {topicStickies.map((note) => <article className="sticky-card" key={note.id}><textarea aria-label="Sticky note" value={note.content} onChange={(event) => updateSticky(note.id, event.target.value)} /><button aria-label="Delete sticky note" onPointerDown={(event) => event.preventDefault()} onClick={() => deleteSticky(note.id)}><Trash2 size={15} /></button></article>)}
+              {topicStickies.map((note) => <article ref={(element) => { if (element) stickyElements.current.set(note.id, element); else stickyElements.current.delete(note.id); }} data-sticky-id={note.id} className={`sticky-card ${draggedStickyId === note.id ? "dragging" : ""} ${stickyDropTarget === note.id ? "drag-over" : ""}`} key={note.id}><button className="sticky-drag-zone" aria-label="Rearrange sticky note" onPointerDown={(event) => beginStickyPointerDrag(event, note.id)} onPointerMove={moveStickyPointerDrag} onPointerUp={endStickyPointerDrag} onPointerCancel={cancelStickyPointerDrag} /><textarea aria-label="Sticky note" value={note.content} onChange={(event) => updateSticky(note.id, event.target.value)} /><button className="sticky-delete" aria-label="Delete sticky note" onPointerDown={(event) => event.preventDefault()} onClick={() => deleteSticky(note.id)}><Trash2 size={15} /></button></article>)}
               <button className="add-sticky" onClick={createSticky} aria-label="Create sticky note"><Plus size={23} /></button>
             </div>
           </section>}

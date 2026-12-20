@@ -125,6 +125,23 @@ export default {
         return json({ ok: true });
       }
 
+      if (action === "reorderStickies") {
+        const topicId = numberId(body.topicId);
+        const stickyIds = Array.isArray(body.stickyIds) ? body.stickyIds.map(numberId) : [];
+        const owned = await env.DB.prepare(
+          "SELECT id FROM stickies WHERE topic_id = ? AND user_id = ? ORDER BY id",
+        ).bind(topicId, ownerId).all<{ id: number }>();
+        const ownedIds = owned.results.map((row) => row.id);
+        const requested = [...stickyIds].sort((a, b) => a - b);
+        if (ownedIds.length !== requested.length || ownedIds.some((id, index) => id !== requested[index])) {
+          return json({ error: "Invalid sticky-note order" }, 400);
+        }
+        await env.DB.batch(stickyIds.map((id, index) => env.DB.prepare(
+          "UPDATE stickies SET sort_order = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND topic_id = ? AND user_id = ?",
+        ).bind(index, id, topicId, ownerId)));
+        return json({ ok: true });
+      }
+
       if (action === "createCard") {
         const topicId = numberId(body.topicId);
         const contentMode = await readTopicContentMode(env.DB, ownerId, topicId);
