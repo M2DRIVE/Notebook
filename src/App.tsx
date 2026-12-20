@@ -31,12 +31,22 @@ function NotebookLogo() {
   return <img className="notebook-logo" src="/notebook-icon-v3.svg" alt="" aria-hidden="true" />;
 }
 
+function SharpGearIcon({ size = 20 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
+      <path d="M10 1.5h4l.6 2.6 1.6.7 2.3-1.4 2.1 2.1-1.4 2.3.7 1.6 2.6.6v4l-2.6.6-.7 1.6 1.4 2.3-2.1 2.1-2.3-1.4-1.6.7-.6 2.6h-4l-.6-2.6-1.6-.7-2.3 1.4-2.1-2.1 1.4-2.3-.7-1.6-2.6-.6v-4l2.6-.6.7-1.6-1.4-2.3 2.1-2.1 2.3 1.4 1.6-.7.6-2.6Z" />
+      <circle cx="12" cy="12" r="3.25" />
+    </svg>
+  );
+}
+
 export default function NotebookApp() {
   const [data, setData] = useState<NotebookData>({ topics: [], stickies: [], cards: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [activeTopicId, setActiveTopicId] = useState<number | null>(null);
   const [editingTopic, setEditingTopic] = useState<Topic | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [cardIndex, setCardIndex] = useState(0);
   const [, setSaveState] = useState<"saved" | "saving">("saved");
   const [dragX, setDragX] = useState(0);
@@ -832,6 +842,7 @@ export default function NotebookApp() {
       <main className="home-shell">
         <header className="home-header">
           <div className="brand-lockup"><NotebookLogo /><span>Notebook</span></div>
+          <button className="icon-button home-settings" aria-label="Open settings" onClick={() => setSettingsOpen(true)}><SharpGearIcon /></button>
         </header>
         <section className="home-content">
           {error && <div className="error-banner">{error}<button onClick={() => setError("")}><X size={16} /></button></div>}
@@ -849,6 +860,7 @@ export default function NotebookApp() {
           </div>
         </section>
         {editingTopic && <TopicDialog topic={editingTopic} onChange={setEditingTopic} onSave={saveTopic} onDelete={deleteTopic} onClose={() => setEditingTopic(null)} />}
+        {settingsOpen && <SettingsPlaceholder onClose={() => setSettingsOpen(false)} />}
       </main>
     );
   }
@@ -905,6 +917,17 @@ export default function NotebookApp() {
       </section>
       {editingTopic && <TopicDialog topic={editingTopic} onChange={setEditingTopic} onSave={saveTopic} onDelete={deleteTopic} onClose={() => setEditingTopic(null)} />}
     </main>
+  );
+}
+
+function SettingsPlaceholder({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}>
+      <section className="topic-dialog settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-dialog-title">
+        <div className="settings-dialog-header"><div><span>Notebook</span><h2 id="settings-dialog-title">Settings</h2></div><button autoFocus className="icon-button" onClick={onClose} onKeyDown={(event) => { if (event.key === "Escape") onClose(); }} aria-label="Close settings"><X size={19} /></button></div>
+        <div className="settings-placeholder"><SharpGearIcon size={25} /><strong>Settings are coming later</strong><p>This space is ready for future Notebook preferences.</p></div>
+      </section>
+    </div>
   );
 }
 
