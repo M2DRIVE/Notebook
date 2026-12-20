@@ -165,6 +165,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .note-card.leave-right { transform: translate3d(120%, 18px, 0) rotate(13deg) !important; opacity: 0; }
 .card-deck.is-dragging .note-card { transition: none; }
 .card-toolbar { height: 50px; display: flex; flex: none; align-items: center; justify-content: space-between; padding: 0 14px 0 18px; color: #666d77; }
+.card-toolbar.no-drag { justify-content: flex-end; }
 .drag-handle { width: 48px; height: 34px; display: grid; place-items: center; justify-self: start; touch-action: none; border: 0; border-radius: 8px; background: transparent; color: #636a75; cursor: grab; }
 .drag-handle:hover { background: rgba(255,255,255,.04); color: #a6acb6; }
 .drag-handle:active { cursor: grabbing; }
