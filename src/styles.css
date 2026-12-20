@@ -87,7 +87,14 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .workspace-header { min-height: 104px; display: flex; align-items: center; justify-content: space-between; gap: 24px; border-bottom: 1px solid var(--line); }
 .workspace-header > div:first-child { align-self: stretch; }
 .topic-title-row { height: 100%; display: flex; align-items: center; gap: 14px; }
-.topic-symbol { width: 28px; height: 88px; align-self: flex-start; flex: none; background: var(--topic-color); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 84%, 0 100%); }
+.topic-symbol { width: 28px; height: 88px; align-self: flex-start; flex: none; padding: 0; border: 0; background: var(--topic-color); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 84%, 0 100%); cursor: pointer; transition: filter .16s ease; }
+.topic-symbol:hover { filter: brightness(.72); }
+.topic-symbol:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+.topic-title-button { min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.topic-title-button:hover h1 { color: #d9dce1; }
+.topic-title-button:focus-visible { outline: 2px solid var(--topic-color); outline-offset: 6px; border-radius: 3px; }
+.topic-title-input { width: min(520px, 62vw); height: 52px; padding: 0 10px; transform: translateY(-5px); border: 1px solid rgba(255,255,255,.14); border-radius: 6px; outline: 0; background: rgba(255,255,255,.025); color: white; font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 590; letter-spacing: -.035em; }
+.topic-title-input:focus, .topic-title-input:focus-visible { outline: 0; border-color: rgba(255,255,255,.25); box-shadow: none; }
 .topic-title-row h1 { margin: 0; transform: translateY(-5px); font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 590; letter-spacing: -.035em; }
 .mobile-back { display: none; }
 .header-actions { display: flex; align-items: center; gap: 10px; }
@@ -213,6 +220,15 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .settings-placeholder svg { margin-bottom: 15px; color: #9097a2; }
 .settings-placeholder strong { color: #d7dae0; font-size: .95rem; }
 .settings-placeholder p { max-width: 270px; margin: 7px 0 0; font-size: .82rem; line-height: 1.5; }
+.color-dialog { width: min(430px, 100%); padding: 25px; }
+.color-dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 25px; }
+.color-dialog-header span { display: block; margin-bottom: 4px; color: #747b87; font-size: .68rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.color-dialog-header h2 { margin: 0; font-size: 1.3rem; letter-spacing: -.025em; }
+.color-dialog-options { margin: 0 0 25px; }
+.color-dialog-options > div { justify-content: center; gap: 14px; }
+.color-dialog-options button { width: 40px; height: 40px; transition: transform .15s ease, box-shadow .15s ease; }
+.color-dialog-options button:hover { transform: scale(1.08); }
+.color-dialog-actions { justify-content: flex-end; }
 .field-label { display: block; }
 .field-label input { width: 100%; height: 46px; padding: 0 13px; border: 1px solid var(--line); border-radius: 11px; outline: 0; background: #101216; color: white; }
 .color-field { margin: 18px 0 27px; padding: 0; border: 0; }
@@ -246,6 +262,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .workspace-header .header-actions { align-self: flex-end; margin-bottom: 22px; }
   .mobile-back { display: flex; align-items: center; gap: 6px; margin: 0 0 8px -4px; padding: 0; border: 0; background: transparent; color: #7f8690; font-size: .75rem; }
   .topic-title-row { height: auto; gap: 10px; }.topic-symbol { width: 23px; height: 54px; }.topic-title-row h1 { transform: translateY(-3px); }
+  .topic-title-input { width: min(68vw, 430px); height: 46px; transform: translateY(-3px); padding-inline: 9px; }
   .workspace-grid { gap: 26px; padding-top: 23px; transition: padding-top .36s cubic-bezier(.2,.82,.28,1); }
   .notecard-section { transition: padding-top .36s cubic-bezier(.2,.82,.28,1); }
   .card-view-toggle { left: 12px; }
@@ -279,6 +296,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .sticky-grid > .add-sticky:only-child { grid-column: 1 / -1; width: min(220px, calc(50% - 6px)); justify-self: center; }
   .dialog-backdrop { padding: 14px; }
   .topic-dialog { padding: 62px 20px 20px; }
+  .color-dialog { padding: 20px; }
   .dialog-actions { align-items: center; flex-direction: row; gap: 6px; }
   .dialog-actions > div { min-width: 0; justify-content: flex-end; gap: 4px; }
   .danger-button, .quiet-button { min-height: 40px; flex: none; gap: 5px; padding-inline: 7px; font-size: .88rem; white-space: nowrap; }
