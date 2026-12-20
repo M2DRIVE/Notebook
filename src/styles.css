@@ -51,7 +51,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .home-content { width: min(1120px, calc(100% - 44px)); margin: 0 auto; padding: 34px 0 90px; }
 .topic-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; overflow: hidden; overflow: clip; }
 .topic-card { position: relative; min-height: 112px; display: flex; align-items: center; gap: 26px; padding: 24px 24px 24px 34px; overflow: hidden; touch-action: pan-y; -webkit-touch-callout: none; user-select: none; text-align: left; border: 1px solid var(--line); border-radius: 17px; background: linear-gradient(135deg, #15181d, #111419); cursor: pointer; transition: transform .18s ease, opacity .18s ease, box-shadow .18s ease, border-color .18s ease, background .18s ease; }
-.topic-card:hover { border-color: rgba(255,255,255,.18); background: linear-gradient(135deg, #191c22, #13161b); }
 .topic-card.dragging { z-index: 6; opacity: .96; transform: translateY(-4px) scale(1.025); border-color: rgba(255,255,255,.3); box-shadow: 0 18px 38px rgba(0,0,0,.48), 0 0 0 1px rgba(255,255,255,.05); }
 .topic-card.drag-over { border-color: rgba(255,255,255,.28); background: #191c22; }
 .topic-accent { position: absolute; inset: 0 auto 0 0; width: 8px; }
