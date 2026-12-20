@@ -101,6 +101,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .notecard-add { top: auto; right: max(34px, calc((100% - 590px) / 2 + 10px)); bottom: 36px; transition: opacity .2s ease, transform .3s ease, background .15s ease, border-color .15s ease; }
 .notecard-add-mobile { display: none; }
 .deck-wrap.is-writing .notecard-add { opacity: 0; pointer-events: none; transform: translateY(8px); }
+.card-view-toggle { position: absolute; z-index: 10; top: 0; left: 24px; display: flex; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: #101318; }
+.card-view-toggle button { width: 31px; height: 29px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 7px; background: transparent; color: #666e79; cursor: pointer; transition: color .15s ease, background .15s ease, transform .15s ease; }
+.card-view-toggle button:hover { color: #c3c7ce; transform: scale(1.06); }
+.card-view-toggle button.active { background: rgba(255,255,255,.08); color: #e3e5e8; }
 .section-heading { min-height: 38px; display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-bottom: 22px; }
 .section-heading > div { display: flex; align-items: center; gap: 9px; }
 .section-heading h2 { margin: 0; font-size: .95rem; font-weight: 650; }
@@ -167,6 +171,23 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .section-empty strong { margin-top: 8px; color: #c4c8ce; font-size: .95rem; }.section-empty span { font-size: .8rem; }
 .section-empty:hover { border-color: rgba(255,255,255,.2); color: #aab0ba; background: rgba(255,255,255,.02); }
 
+/* Optional notecard grid */
+.notecard-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 390px)); justify-content: center; gap: 24px; padding: 4px 24px 30px; }
+.notecard-grid-card, .notecard-grid-add { position: relative; min-height: 270px; overflow: hidden; border: 1px solid rgba(255,255,255,.14); border-radius: 15px; background: #1b1d21; color: #d1d0ca; cursor: pointer; transition: transform .2s cubic-bezier(.2,.82,.28,1), border-color .2s ease, box-shadow .2s ease, background .2s ease; }
+.notecard-grid-card { display: flex; align-items: stretch; flex-direction: column; padding: 48px 38px 34px; text-align: left; box-shadow: 0 16px 36px rgba(0,0,0,.23); }
+.notecard-grid-card::after { content: ""; position: absolute; z-index: 0; inset: 79px 38px 28px; background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 27px, rgba(137,157,179,.15) 27px, rgba(137,157,179,.15) 28px); }
+.notecard-grid-card > * { position: relative; z-index: 1; }
+.notecard-grid-card:hover, .notecard-grid-card:focus-visible { z-index: 2; transform: translateY(-5px) scale(1.025); border-color: rgba(255,255,255,.25); box-shadow: 0 24px 52px rgba(0,0,0,.38); }
+.notecard-grid-number { position: absolute; top: 16px; right: 18px; color: #5f6671; font-size: .7rem; font-weight: 700; letter-spacing: .08em; }
+.notecard-grid-card strong { margin-bottom: 8px; overflow: hidden; color: #f0efe9; font-size: 1.05rem; text-overflow: ellipsis; white-space: nowrap; }
+.notecard-grid-card p { display: -webkit-box; margin: 0; overflow: hidden; color: #c5c5c0; font-size: .92rem; line-height: 28px; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 6; }
+.notecard-grid-card p:only-child { color: #686f79; }
+.notecard-grid-card.just-created { animation: new-notecard-grid-arrive 360ms cubic-bezier(.2,.88,.3,1) both; }
+.notecard-grid-add { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; border-style: dashed; background: transparent; color: #69717c; }
+.notecard-grid-add span { font-size: .78rem; }
+.notecard-grid-add:hover { transform: translateY(-5px) scale(1.025); border-color: rgba(255,255,255,.22); background: rgba(255,255,255,.02); color: #b5bac2; }
+@keyframes new-notecard-grid-arrive { from { transform: translateY(12px) scale(.96); opacity: .25; } to { transform: translateY(0) scale(1); opacity: 1; } }
+
 /* Sticky notes */
 .sticky-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 220px)); justify-content: center; gap: 13px; align-content: start; }
 .sticky-card { position: relative; aspect-ratio: 1 / .92; min-height: 140px; overflow: hidden; border: 1px solid rgba(255,255,255,.1); border-radius: 15px; background: linear-gradient(145deg, #1a1d22, #14171b); }
@@ -224,6 +245,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .topic-title-row { height: auto; gap: 10px; }.topic-symbol { width: 23px; height: 54px; }.topic-title-row h1 { transform: translateY(-3px); }
   .workspace-grid { gap: 26px; padding-top: 23px; transition: padding-top .36s cubic-bezier(.2,.82,.28,1); }
   .notecard-section { transition: padding-top .36s cubic-bezier(.2,.82,.28,1); }
+  .card-view-toggle { left: 12px; }
   .section-heading { margin-bottom: 15px; }
   .section-heading > button { font-size: 0; }.section-heading > button svg { margin: 0; }
   .deck-wrap { height: clamp(340px, 39dvh, 390px); min-height: 0; padding: 0 12px 18px; transition-property: height, padding; }
@@ -237,6 +259,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .workspace-grid.is-writing .notecard-add { opacity: 0; pointer-events: none; transform: translateY(-8px); }
   .notecard-add-desktop { display: none; }
   .notecard-add-mobile { display: grid; top: 24px; right: 12px; bottom: auto; box-shadow: 0 10px 24px rgba(0,0,0,.36); transition: opacity .2s ease, transform .3s ease, background .15s ease, border-color .15s ease; }
+  .notecard-grid { grid-template-columns: 1fr; gap: 18px; padding: 4px 8px 24px; }
+  .notecard-grid-card, .notecard-grid-add { min-height: 280px; }
   .note-card { touch-action: pan-y; border-radius: 17px; }
   .note-card.depth-1 { transform: translate3d(15px, 14px, 0) scale(.96) rotate(1deg); opacity: .66; }
   .note-card.depth-2 { transform: translate3d(26px, 27px, 0) scale(.92) rotate(2deg); }

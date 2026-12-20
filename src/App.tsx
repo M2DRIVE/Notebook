@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  ArrowLeft, Check, GripHorizontal, MoreHorizontal, Plus, Settings2,
+  ArrowLeft, Check, GripHorizontal, Layers3, LayoutGrid, MoreHorizontal, Plus, Settings2,
   Trash2, Type, X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -48,6 +48,7 @@ export default function NotebookApp() {
   const [editingTopic, setEditingTopic] = useState<Topic | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [cardIndex, setCardIndex] = useState(0);
+  const [cardView, setCardView] = useState<"deck" | "grid">("deck");
   const [, setSaveState] = useState<"saved" | "saving">("saved");
   const [dragX, setDragX] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -888,9 +889,13 @@ export default function NotebookApp() {
         {error && <div className="error-banner workspace-error">{error}<button onClick={() => setError("")}><X size={16} /></button></div>}
         <div className={`workspace-grid ${writingMode ? "is-writing" : ""}`}>
           <section className="notecard-section">
-            {topicCards.length > 0 && <button className="section-add notecard-add notecard-add-mobile" onClick={createCard} aria-label="Create notecard"><Plus size={18} /></button>}
+            {topicCards.length > 0 && !writingMode && <div className="card-view-toggle" role="group" aria-label="Notecard view"><button className={cardView === "deck" ? "active" : ""} onClick={() => setCardView("deck")} aria-label="Swipe view" aria-pressed={cardView === "deck"}><Layers3 size={17} /></button><button className={cardView === "grid" ? "active" : ""} onClick={() => setCardView("grid")} aria-label="Grid view" aria-pressed={cardView === "grid"}><LayoutGrid size={17} /></button></div>}
+            {topicCards.length > 0 && cardView === "deck" && <button className="section-add notecard-add notecard-add-mobile" onClick={createCard} aria-label="Create notecard"><Plus size={18} /></button>}
             {topicCards.length ? (
-              <div className={`deck-wrap ${writingMode ? "is-writing" : ""}`}>
+              cardView === "grid" ? <div className="notecard-grid">
+                {topicCards.map((card, index) => <button key={card.id} className={`notecard-grid-card ${createdCardId === card.id ? "just-created" : ""}`} onClick={() => { setCardIndex(index); setCardView("deck"); }} onAnimationEnd={(event) => { if (event.target === event.currentTarget && createdCardId === card.id) setCreatedCardId(null); }} aria-label={`Open notecard ${card.title || index + 1}`}><span className="notecard-grid-number">{String(index + 1).padStart(2, "0")}</span>{card.title && <strong>{card.title}</strong>}<p>{card.content || "Empty notecard"}</p></button>)}
+                <button className="notecard-grid-add" onClick={createCard} aria-label="Create notecard"><Plus size={25} /><span>New notecard</span></button>
+              </div> : <div className={`deck-wrap ${writingMode ? "is-writing" : ""}`}>
                 <div className={`card-deck ${swipeOut ? "is-swiping" : ""} ${dragging ? "is-dragging" : ""} ${writingMode ? "is-writing" : ""}`} style={{ "--swipe-duration": `${swipeDuration}ms` } as CSSProperties}>
                   {visibleCards.map((card, depth) => (
                     <article ref={(element) => { if (element) cardElements.current.set(card.id, element); else cardElements.current.delete(card.id); }} key={card.id} className={`note-card depth-${depth} ${depth === 0 && createdCardId === card.id ? "just-created" : ""}`} style={depth === 0 && !swipeOut ? { transform: `translate3d(${dragX}px, 0, 0) rotate(${dragX / 22}deg)` } : depth === 1 && dragging ? { transform: `translate3d(${15 * (1 - dragProgress)}px, ${14 * (1 - dragProgress)}px, 0) scale(${0.96 + 0.04 * dragProgress}) rotate(${1 - dragProgress}deg)`, opacity: 0.66 + 0.34 * dragProgress } : undefined} onAnimationEnd={(event) => { if (event.target === event.currentTarget && createdCardId === card.id) setCreatedCardId(null); }} onPointerDown={depth === 0 && !writingActive ? (event) => { if (event.pointerType !== "mouse" && !(event.target as HTMLElement).closest("button")) onDragStart(event); } : undefined} onPointerMove={depth === 0 && !writingActive ? onDragMove : undefined} onPointerUp={depth === 0 && !writingActive ? onDragEnd : undefined} onPointerCancel={depth === 0 && !writingActive ? onDragCancel : undefined}>
