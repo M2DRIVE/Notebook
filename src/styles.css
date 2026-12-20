@@ -113,10 +113,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .topic-symbol { width: 28px; height: 88px; align-self: flex-start; flex: none; padding: 0; border: 0; background: var(--topic-color); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 84%, 0 100%); cursor: pointer; transition: filter .16s ease; }
 .topic-symbol:hover { filter: brightness(.72); }
 .topic-symbol:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+.topic-title-editor { position: relative; min-width: 0; }
 .topic-title-button { min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.topic-title-button.is-editing { visibility: hidden; pointer-events: none; }
 .topic-title-button:hover h1 { color: #d9dce1; }
 .topic-title-button:focus-visible { outline: 2px solid var(--topic-color); outline-offset: 6px; border-radius: 3px; }
-.topic-title-input { width: min(520px, 62vw); height: 52px; padding: 0 10px; transform: translateY(-5px); border: 1px solid rgba(255,255,255,.14); border-radius: 6px; outline: 0; background: rgba(255,255,255,.025); color: white; font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 590; letter-spacing: -.035em; }
+.topic-title-input { position: absolute; z-index: 2; top: 50%; left: -11px; width: min(520px, 62vw); height: 52px; padding: 0 10px; transform: translateY(calc(-50% - 5px)); border: 1px solid rgba(255,255,255,.14); border-radius: 6px; outline: 0; background: rgba(255,255,255,.025); color: white; font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 590; letter-spacing: -.035em; }
 .topic-title-input:focus, .topic-title-input:focus-visible { outline: 0; border-color: rgba(255,255,255,.25); box-shadow: none; }
 .topic-title-row h1 { margin: 0; transform: translateY(-5px); font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 590; letter-spacing: -.035em; }
 .mobile-back { display: none; }
@@ -302,7 +304,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .workspace-header > div:first-child { align-self: auto; }
   .workspace-header .header-actions { align-self: center; margin-bottom: 0; }
   .topic-title-row { height: auto; gap: 10px; }.topic-symbol { width: 23px; height: 54px; }.topic-title-row h1 { transform: translateY(-3px); }
-  .topic-title-input { width: min(68vw, 430px); height: 46px; transform: translateY(-3px); padding-inline: 9px; }
+  .topic-title-input { left: -10px; width: min(68vw, 430px); height: 46px; padding-inline: 9px; transform: translateY(calc(-50% - 3px)); }
   .workspace-grid { gap: 26px; padding-top: 23px; transition: padding-top .36s cubic-bezier(.2,.82,.28,1); }
   .notecard-section { transition: padding-top .36s cubic-bezier(.2,.82,.28,1); }
   .section-heading { margin-bottom: 15px; }
