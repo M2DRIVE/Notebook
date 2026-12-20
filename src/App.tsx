@@ -183,6 +183,8 @@ export default function NotebookApp() {
     try {
       const { topic } = await request("createTopic", { name: "New topic", color: COLORS[data.topics.length % COLORS.length] });
       setData((current) => ({ ...current, topics: [...current.topics, topic] }));
+      setActiveTopicId(topic.id);
+      setCardIndex(0);
       setEditingTopic(topic);
     } catch { setError("The topic could not be created."); }
   }
