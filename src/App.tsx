@@ -1204,7 +1204,7 @@ export default function NotebookApp() {
           </section>
           <section className="sticky-section">
             <div className="sticky-grid">
-              {topicStickies.map((note) => <article className="sticky-card" key={note.id}><textarea aria-label="Sticky note" value={note.content} onChange={(event) => updateSticky(note.id, event.target.value)} /><button aria-label="Delete sticky note" onClick={() => deleteSticky(note.id)}><Trash2 size={15} /></button></article>)}
+              {topicStickies.map((note) => <article className="sticky-card" key={note.id}><textarea aria-label="Sticky note" value={note.content} onChange={(event) => updateSticky(note.id, event.target.value)} /><button aria-label="Delete sticky note" onPointerDown={(event) => event.preventDefault()} onClick={() => deleteSticky(note.id)}><Trash2 size={15} /></button></article>)}
               <button className="add-sticky" onClick={createSticky} aria-label="Create sticky note"><Plus size={23} /></button>
             </div>
           </section>

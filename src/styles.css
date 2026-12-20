@@ -217,8 +217,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .sticky-card:focus-within { border-color: color-mix(in srgb, var(--topic-color) 45%, transparent); }
 .sticky-card textarea { width: 100%; height: 100%; padding: 18px 17px 34px; resize: none; border: 0; outline: 0; background: transparent; color: #c6cad1; font-size: .88rem; line-height: 1.52; }
 .sticky-card textarea::placeholder { color: #5e6570; }
-.sticky-card > button { position: absolute; right: 9px; bottom: 8px; width: 29px; height: 29px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: transparent; cursor: pointer; }
-.sticky-card:hover > button, .sticky-card:focus-within > button { color: #646b76; }
+.sticky-card > button { position: absolute; right: 9px; bottom: 8px; width: 29px; height: 29px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: #646b76; opacity: 0; pointer-events: none; cursor: pointer; transition: opacity .12s ease; }
+.sticky-card textarea:focus + button { opacity: 1; pointer-events: auto; }
 .sticky-card > button:hover { background: rgba(242,107,91,.08); color: #ee7d71; }
 .add-sticky { aspect-ratio: 1 / .92; min-height: 140px; display: grid; place-items: center; border: 1px dashed var(--line); border-radius: 15px; background: transparent; color: #666d78; cursor: pointer; }
 .add-sticky:hover { border-color: rgba(255,255,255,.2); color: #aab0ba; }
