@@ -1,5 +1,6 @@
 type TopicContentMode = "both" | "cards" | "stickies";
-type Topic = { id: number; name: string; color: string; contentMode: TopicContentMode; sortOrder: number };
+type TopicCardView = "deck" | "grid";
+type Topic = { id: number; name: string; color: string; contentMode: TopicContentMode; cardView: TopicCardView; sortOrder: number };
 type Sticky = { id: number; topicId: number; content: string; sortOrder: number };
 type NoteCard = { id: number; topicId: number; title: string; content: string; sortOrder: number };
 type NotebookBackup = { topics: Topic[]; stickies: Sticky[]; cards: NoteCard[] };
@@ -27,7 +28,7 @@ export default {
         const topic = await env.DB.prepare(
           `INSERT INTO topics (user_id, name, color, sort_order)
            VALUES (?, ?, ?, ?)
-           RETURNING id, name, color, content_mode AS contentMode, sort_order AS sortOrder`,
+           RETURNING id, name, color, content_mode AS contentMode, card_view AS cardView, sort_order AS sortOrder`,
         ).bind(ownerId, clean(body.name, 60) || "New topic", clean(body.color, 16) || "#5b9cf2", count).first<Topic>();
         return json({ topic });
       }
@@ -62,6 +63,14 @@ export default {
         const result = await env.DB.prepare(
           "UPDATE topics SET content_mode = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
         ).bind(contentMode, id, ownerId).run();
+        if (!result.meta.changes) return json({ error: "Topic not found" }, 404);
+        return json({ ok: true });
+      }
+
+      if (action === "updateTopicCardView") {
+        const result = await env.DB.prepare(
+          "UPDATE topics SET card_view = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
+        ).bind(topicCardView(body.cardView), numberId(body.id), ownerId).run();
         if (!result.meta.changes) return json({ error: "Topic not found" }, 404);
         return json({ ok: true });
       }
@@ -178,7 +187,7 @@ function authenticatedEmail(request: Request, env: Env) {
 
 async function readNotebook(db: D1Database, ownerId: string): Promise<NotebookBackup> {
   const [topics, stickies, cards] = await db.batch([
-    db.prepare("SELECT id, name, color, content_mode AS contentMode, sort_order AS sortOrder FROM topics WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
+    db.prepare("SELECT id, name, color, content_mode AS contentMode, card_view AS cardView, sort_order AS sortOrder FROM topics WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
     db.prepare("SELECT id, topic_id AS topicId, content, sort_order AS sortOrder FROM stickies WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
     db.prepare("SELECT id, topic_id AS topicId, title, content, sort_order AS sortOrder FROM note_cards WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
   ]);
@@ -218,8 +227,8 @@ async function replaceNotebook(db: D1Database, ownerId: string, backup: Notebook
       ? "both"
       : requestedMode;
     const created = await db.prepare(
-      "INSERT INTO topics (user_id, name, color, content_mode, sort_order) VALUES (?, ?, ?, ?, ?) RETURNING id",
-    ).bind(ownerId, clean(topic.name, 60) || "Untitled topic", clean(topic.color, 16) || "#5b9cf2", contentMode, safeOrder(topic.sortOrder, index)).first<{ id: number }>();
+      "INSERT INTO topics (user_id, name, color, content_mode, card_view, sort_order) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+    ).bind(ownerId, clean(topic.name, 60) || "Untitled topic", clean(topic.color, 16) || "#5b9cf2", contentMode, topicCardView(topic.cardView), safeOrder(topic.sortOrder, index)).first<{ id: number }>();
     if (created) topicMap.set(topic.id, created.id);
   }
 
@@ -263,6 +272,10 @@ function clean(value: unknown, limit: number) {
 
 function topicContentMode(value: unknown): TopicContentMode {
   return value === "cards" || value === "stickies" ? value : "both";
+}
+
+function topicCardView(value: unknown): TopicCardView {
+  return value === "grid" ? "grid" : "deck";
 }
 
 function numberId(value: unknown) {

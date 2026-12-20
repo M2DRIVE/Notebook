@@ -9,7 +9,8 @@ import { createPortal, flushSync } from "react-dom";
 import type { CSSProperties, DragEvent, MouseEvent, PointerEvent, UIEvent } from "react";
 
 type TopicContentMode = "both" | "cards" | "stickies";
-type Topic = { id: number; name: string; color: string; contentMode: TopicContentMode; sortOrder: number };
+type TopicCardView = "deck" | "grid";
+type Topic = { id: number; name: string; color: string; contentMode: TopicContentMode; cardView: TopicCardView; sortOrder: number };
 type Sticky = { id: number; topicId: number; content: string; sortOrder: number };
 type NoteCard = { id: number; topicId: number; title: string; content: string; sortOrder: number };
 type NotebookData = { topics: Topic[]; stickies: Sticky[]; cards: NoteCard[] };
@@ -71,7 +72,6 @@ export default function NotebookApp() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [cardIndex, setCardIndex] = useState(0);
-  const [cardView, setCardView] = useState<"deck" | "grid">("deck");
   const [, setSaveState] = useState<"saved" | "saving">("saved");
   const [dragX, setDragX] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -81,6 +81,8 @@ export default function NotebookApp() {
   const [titleEditors, setTitleEditors] = useState<number[]>([]);
   const [writingCardId, setWritingCardId] = useState<number | null>(null);
   const [writingExpanded, setWritingExpanded] = useState(false);
+  const [gridEditorCardId, setGridEditorCardId] = useState<number | null>(null);
+  const [gridEditorClosing, setGridEditorClosing] = useState(false);
   const [draggedTopicId, setDraggedTopicId] = useState<number | null>(null);
   const [topicDropTarget, setTopicDropTarget] = useState<number | null>(null);
   const [sidebarMenu, setSidebarMenu] = useState<{ topicId: number; top: number; left: number; opensUp: boolean } | null>(null);
@@ -98,6 +100,11 @@ export default function NotebookApp() {
     touchAction: string;
   } | null>(null);
   const cardElements = useRef(new Map<number, HTMLElement>());
+  const gridCardElements = useRef(new Map<number, HTMLElement>());
+  const gridEditorElement = useRef<HTMLElement | null>(null);
+  const gridEditorLayer = useRef<HTMLDivElement | null>(null);
+  const gridEditorOrigin = useRef<DOMRect | null>(null);
+  const gridEditorAnimations = useRef<Animation[]>([]);
   const runningCardAnimations = useRef<Animation[]>([]);
   const writingTransitionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const keepWritingAfterBlur = useRef(false);
@@ -149,6 +156,8 @@ export default function NotebookApp() {
       pendingTimers.forEach(clearTimeout);
       runningCardAnimations.current.forEach((animation) => animation.cancel());
       runningCardAnimations.current = [];
+      gridEditorAnimations.current.forEach((animation) => animation.cancel());
+      gridEditorAnimations.current = [];
       if (writingTransitionTimer.current) clearTimeout(writingTransitionTimer.current);
       if (topicBackTimer.current) clearTimeout(topicBackTimer.current);
       if (topicBackFrame.current !== null) cancelAnimationFrame(topicBackFrame.current);
@@ -159,6 +168,7 @@ export default function NotebookApp() {
   }, [load]);
 
   const activeTopic = data.topics.find((topic) => topic.id === activeTopicId) ?? null;
+  const cardView = activeTopic?.cardView ?? "deck";
   const topicStickies = useMemo(
     () => data.stickies.filter((note) => note.topicId === activeTopicId).sort((a, b) => a.sortOrder - b.sortOrder),
     [data.stickies, activeTopicId],
@@ -208,6 +218,38 @@ export default function NotebookApp() {
     document.addEventListener("pointerdown", closeFromOutside);
     return () => document.removeEventListener("pointerdown", closeFromOutside);
   }, [writingCardId, writingExpanded]);
+
+  useLayoutEffect(() => {
+    if (gridEditorCardId === null || !gridEditorElement.current || !gridEditorOrigin.current) return;
+    const editor = gridEditorElement.current;
+    const layer = gridEditorLayer.current;
+    const origin = gridEditorOrigin.current;
+    const destination = editor.getBoundingClientRect();
+    const dx = origin.left - destination.left;
+    const dy = origin.top - destination.top;
+    const scaleX = origin.width / destination.width;
+    const scaleY = origin.height / destination.height;
+    const animations = [editor.animate([
+      { transform: `translate3d(${dx}px, ${dy}px, 0) scale(${scaleX}, ${scaleY})`, borderRadius: "15px" },
+      { transform: "translate3d(0, 0, 0) scale(1)", borderRadius: "11px" },
+    ], { duration: 300, easing: "cubic-bezier(.2,.82,.28,1)", fill: "both" })];
+    if (layer) animations.push(layer.animate([{ backgroundColor: "rgba(2,3,5,0)" }, { backgroundColor: "rgba(2,3,5,.68)" }], { duration: 220, easing: "ease-out", fill: "both" }));
+    gridEditorAnimations.current = animations;
+    void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
+      if (gridEditorAnimations.current !== animations) return;
+      animations.forEach((animation) => animation.cancel());
+      gridEditorAnimations.current = [];
+    });
+  }, [gridEditorCardId]);
+
+  useEffect(() => {
+    if (gridEditorCardId === null) return;
+    const closeWithEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeGridCardEditor();
+    };
+    document.addEventListener("keydown", closeWithEscape);
+    return () => document.removeEventListener("keydown", closeWithEscape);
+  }, [gridEditorCardId, gridEditorClosing]);
 
   useEffect(() => {
     if (!sidebarMenu) return;
@@ -323,9 +365,17 @@ export default function NotebookApp() {
     void updateTopicAppearance({ ...topic, name });
   }
 
-  function changeCardView(view: "deck" | "grid") {
+  async function changeCardView(view: TopicCardView) {
+    if (!activeTopic || view === activeTopic.cardView) return;
+    const previousView = activeTopic.cardView;
     if (writingCardId !== null) closeCardWriting(writingCardId);
-    setCardView(view);
+    setData((current) => ({ ...current, topics: current.topics.map((topic) => topic.id === activeTopic.id ? { ...topic, cardView: view } : topic) }));
+    try {
+      await request("updateTopicCardView", { id: activeTopic.id, cardView: view });
+    } catch {
+      setData((current) => ({ ...current, topics: current.topics.map((topic) => topic.id === activeTopic.id ? { ...topic, cardView: previousView } : topic) }));
+      setError("The notecard layout could not be saved.");
+    }
   }
 
   async function changeTopicContentMode(contentMode: TopicContentMode) {
@@ -538,6 +588,7 @@ export default function NotebookApp() {
   function openTopic(topicId: number) {
     if (Date.now() < suppressTopicClickUntil.current) return;
     setSidebarMenu(null);
+    setGridEditorCardId(null);
     setActiveTopicId(topicId);
     setCardIndex(0);
   }
@@ -989,6 +1040,46 @@ export default function NotebookApp() {
     scroller.scrollTop = scrollTop;
   }
 
+  function syncGridCardScrollbar(scroller: HTMLParagraphElement) {
+    requestAnimationFrame(() => {
+      const card = scroller.closest<HTMLElement>(".notecard-grid-card");
+      if (!card) return;
+      const scrollable = scroller.scrollHeight > scroller.clientHeight + 1;
+      card.classList.toggle("has-grid-scroll", scrollable);
+      if (!scrollable) return;
+      const cardRect = card.getBoundingClientRect();
+      const scrollerRect = scroller.getBoundingClientRect();
+      const trackHeight = scroller.clientHeight;
+      const thumbHeight = Math.max(28, trackHeight * (scroller.clientHeight / scroller.scrollHeight));
+      const scrollRange = Math.max(1, scroller.scrollHeight - scroller.clientHeight);
+      const thumbTop = (scroller.scrollTop / scrollRange) * (trackHeight - thumbHeight);
+      card.style.setProperty("--grid-scroll-top", `${scrollerRect.top - cardRect.top}px`);
+      card.style.setProperty("--grid-scroll-height", `${trackHeight}px`);
+      card.style.setProperty("--grid-scroll-thumb-height", `${thumbHeight}px`);
+      card.style.setProperty("--grid-scroll-thumb-top", `${thumbTop}px`);
+    });
+  }
+
+  function syncSwipeCardScrollbar(scroller: HTMLElement) {
+    requestAnimationFrame(() => {
+      const card = scroller.closest<HTMLElement>(".note-card");
+      if (!card) return;
+      const scrollable = scroller.scrollHeight > scroller.clientHeight + 1;
+      card.classList.toggle("has-swipe-scroll", scrollable);
+      if (!scrollable) return;
+      const cardRect = card.getBoundingClientRect();
+      const scrollerRect = scroller.getBoundingClientRect();
+      const trackHeight = scroller.clientHeight;
+      const thumbHeight = Math.max(28, trackHeight * (scroller.clientHeight / scroller.scrollHeight));
+      const scrollRange = Math.max(1, scroller.scrollHeight - scroller.clientHeight);
+      const thumbTop = (scroller.scrollTop / scrollRange) * (trackHeight - thumbHeight);
+      card.style.setProperty("--swipe-scroll-top", `${scrollerRect.top - cardRect.top}px`);
+      card.style.setProperty("--swipe-scroll-height", `${trackHeight}px`);
+      card.style.setProperty("--swipe-scroll-thumb-height", `${thumbHeight}px`);
+      card.style.setProperty("--swipe-scroll-thumb-top", `${thumbTop}px`);
+    });
+  }
+
   function beginCardWriting(cardId: number) {
     if (writingTransitionTimer.current) {
       clearTimeout(writingTransitionTimer.current);
@@ -1035,6 +1126,52 @@ export default function NotebookApp() {
       title?.focus({ preventScroll: true });
       if (title) placeCaretAtEnd(title);
       keepWritingAfterBlur.current = false;
+    });
+  }
+
+  function addGridCardTitle(cardId: number) {
+    setTitleEditors((current) => current.includes(cardId) ? current : [...current, cardId]);
+    requestAnimationFrame(() => gridEditorElement.current?.querySelector<HTMLInputElement>(".card-title")?.focus({ preventScroll: true }));
+  }
+
+  function openGridCard(cardId: number, index: number, element: HTMLElement) {
+    gridEditorOrigin.current = element.getBoundingClientRect();
+    setCardIndex(index);
+    setGridEditorClosing(false);
+    setGridEditorCardId(cardId);
+  }
+
+  function closeGridCardEditor() {
+    if (gridEditorCardId === null || gridEditorClosing) return;
+    const editor = gridEditorElement.current;
+    const layer = gridEditorLayer.current;
+    const source = gridCardElements.current.get(gridEditorCardId);
+    if (!editor || !source) {
+      setGridEditorCardId(null);
+      return;
+    }
+    setGridEditorClosing(true);
+    gridEditorAnimations.current.forEach((animation) => animation.cancel());
+    const destination = editor.getBoundingClientRect();
+    const target = source.getBoundingClientRect();
+    const dx = target.left - destination.left;
+    const dy = target.top - destination.top;
+    const scaleX = target.width / destination.width;
+    const scaleY = target.height / destination.height;
+    const animations = [editor.animate([
+      { transform: "translate3d(0, 0, 0) scale(1)", borderRadius: "11px" },
+      { transform: `translate3d(${dx}px, ${dy}px, 0) scale(${scaleX}, ${scaleY})`, borderRadius: "15px" },
+    ], { duration: 260, easing: "cubic-bezier(.4,0,.3,1)", fill: "both" })];
+    if (layer) animations.push(layer.animate([{ backgroundColor: "rgba(2,3,5,.68)" }, { backgroundColor: "rgba(2,3,5,0)" }], { duration: 210, easing: "ease-in", fill: "both" }));
+    gridEditorAnimations.current = animations;
+    void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
+      if (gridEditorAnimations.current !== animations) return;
+      gridEditorAnimations.current = [];
+      flushSync(() => {
+        setGridEditorCardId(null);
+        setGridEditorClosing(false);
+      });
+      animations.forEach((animation) => animation.cancel());
     });
   }
 
@@ -1200,6 +1337,7 @@ export default function NotebookApp() {
   const canSwipeCards = topicCards.length > 1;
   const showNotecards = activeTopic.contentMode !== "stickies";
   const showStickies = activeTopic.contentMode !== "cards";
+  const gridEditorCard = gridEditorCardId === null ? null : topicCards.find((card) => card.id === gridEditorCardId) ?? null;
   const sidebarMenuTopic = sidebarMenu ? data.topics.find((topic) => topic.id === sidebarMenu.topicId) ?? null : null;
   return (
     <>
@@ -1238,8 +1376,7 @@ export default function NotebookApp() {
             {topicCards.length > 0 && cardView === "deck" && <button className="section-add notecard-add notecard-add-mobile" onClick={createCard} aria-label="Create notecard"><Plus size={18} /></button>}
             {topicCards.length ? (
               cardView === "grid" ? <div className="notecard-grid">
-                {topicCards.map((card, index) => <button key={card.id} className={`notecard-grid-card ${createdCardId === card.id ? "just-created" : ""}`} onClick={() => { setCardIndex(index); setCardView("deck"); }} onAnimationEnd={(event) => { if (event.target === event.currentTarget && createdCardId === card.id) setCreatedCardId(null); }} aria-label={`Open notecard ${card.title || index + 1}`}><span className="notecard-grid-number">{String(index + 1).padStart(2, "0")}</span>{card.title && <strong>{card.title}</strong>}<p>{card.content || "Empty notecard"}</p></button>)}
-                <button className="notecard-grid-add" onClick={createCard} aria-label="Create notecard"><Plus size={25} /><span>New notecard</span></button>
+                {topicCards.map((card, index) => <article ref={(element) => { if (element) gridCardElements.current.set(card.id, element); else gridCardElements.current.delete(card.id); }} key={card.id} role="button" tabIndex={0} className={`notecard-grid-card ${card.title ? "has-title" : "no-title"} ${index === topicCards.length - 1 ? "is-last" : ""} ${gridEditorCardId === card.id ? "is-open" : ""} ${createdCardId === card.id ? "just-created" : ""}`} onClick={(event) => openGridCard(card.id, index, event.currentTarget)} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); openGridCard(card.id, index, event.currentTarget); } }} onAnimationEnd={(event) => { if (event.target === event.currentTarget && createdCardId === card.id) setCreatedCardId(null); }} aria-label={`Open notecard ${card.title || index + 1}`}>{card.title && <strong>{card.title}</strong>}<p ref={(element) => { if (element) syncGridCardScrollbar(element); }} onScroll={(event) => syncGridCardScrollbar(event.currentTarget)}>{card.content}</p><span className="grid-card-scrollbar" aria-hidden="true"><span /></span>{index === topicCards.length - 1 && <button className="notecard-grid-inline-add" onClick={(event) => { event.stopPropagation(); void createCard(); }} aria-label="Create notecard"><Plus size={18} /></button>}</article>)}
               </div> : <div className={`deck-wrap ${writingMode ? "is-writing" : ""}`}>
                 <div className={`card-deck ${swipeOut ? "is-swiping" : ""} ${dragging ? "is-dragging" : ""} ${writingMode ? "is-writing" : ""}`} style={{ "--swipe-duration": `${swipeDuration}ms` } as CSSProperties}>
                   {visibleCards.map((card, depth) => (
@@ -1248,7 +1385,7 @@ export default function NotebookApp() {
                       {depth === 0 ? <>
                         <div className={`card-toolbar ${!canSwipeCards ? "no-drag" : ""}`}>{canSwipeCards && <button className="drag-handle" aria-label="Drag to change notecard" onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragCancel}><GripHorizontal size={21} /></button>}<div className="card-tools">{!card.title && !titleEditors.includes(card.id) && <button aria-label="Add title" onPointerDown={() => { if (writingActive) keepWritingAfterBlur.current = true; }} onClick={() => addCardTitle(card.id)}><Type size={17} /></button>}<button className="card-delete" aria-label="Delete notecard" onClick={() => deleteCard(card.id)}><Trash2 size={17} /></button></div></div>
                         {(card.title || titleEditors.includes(card.id)) && <input className="card-title" aria-label="Notecard title" value={card.title} onPointerDown={(event) => startCardFieldGesture(event, card.id)} onPointerMove={moveCardFieldGesture} onPointerUp={(event) => finishCardFieldGesture(event, card.id)} onPointerCancel={cancelCardFieldGesture} onFocus={(event) => placeCaretAtEnd(event.currentTarget)} onClick={(event) => { if (!writingActive) placeCaretAtEnd(event.currentTarget); }} onChange={(event) => updateCard(card.id, { title: event.target.value })} onBlur={() => { if (!card.title.trim()) setTitleEditors((current) => current.filter((id) => id !== card.id)); finishCardWriting(card.id); }} />}
-                        <div className="card-body-scroll"><textarea ref={(element) => { if (element) fitCardBody(element); }} className="card-body" aria-label="Notecard text" value={card.content} onPointerDown={(event) => startCardFieldGesture(event, card.id)} onPointerMove={moveCardFieldGesture} onPointerUp={(event) => finishCardFieldGesture(event, card.id)} onPointerCancel={cancelCardFieldGesture} onFocus={(event) => placeCaretAtEnd(event.currentTarget)} onClick={(event) => { if (!writingActive) placeCaretAtEnd(event.currentTarget); }} onBlur={() => finishCardWriting(card.id)} onInput={(event) => fitCardBody(event.currentTarget)} onChange={(event) => updateCard(card.id, { content: event.target.value })} /></div>
+                        <div ref={(element) => { if (element) syncSwipeCardScrollbar(element); }} className="card-body-scroll" onScroll={(event) => syncSwipeCardScrollbar(event.currentTarget)}><textarea ref={(element) => { if (element) fitCardBody(element); }} className="card-body" aria-label="Notecard text" value={card.content} onPointerDown={(event) => startCardFieldGesture(event, card.id)} onPointerMove={moveCardFieldGesture} onPointerUp={(event) => finishCardFieldGesture(event, card.id)} onPointerCancel={cancelCardFieldGesture} onFocus={(event) => placeCaretAtEnd(event.currentTarget)} onClick={(event) => { if (!writingActive) placeCaretAtEnd(event.currentTarget); }} onBlur={() => finishCardWriting(card.id)} onInput={(event) => { fitCardBody(event.currentTarget); if (event.currentTarget.parentElement) syncSwipeCardScrollbar(event.currentTarget.parentElement); }} onChange={(event) => updateCard(card.id, { content: event.target.value })} /></div><span className="swipe-card-scrollbar" aria-hidden="true"><span /></span>
                       </> : <><div className="card-toolbar preview-toolbar" aria-hidden="true" />{card.title && <input className="card-title" aria-label="" aria-hidden="true" tabIndex={-1} readOnly value={card.title} />}<div className="card-body-scroll"><textarea ref={(element) => { if (element) fitCardBody(element); }} className="card-body" aria-label="" aria-hidden="true" tabIndex={-1} readOnly value={card.content} /></div></>}
                     </article>
                   ))}
@@ -1265,6 +1402,13 @@ export default function NotebookApp() {
           </section>}
         </div>
       </section>
+      {gridEditorCard && <div ref={gridEditorLayer} className="grid-writing-layer" role="presentation" onPointerDown={(event) => { if (event.currentTarget === event.target) closeGridCardEditor(); }}>
+        <article ref={gridEditorElement} className="grid-writing-card" aria-label={`Editing ${gridEditorCard.title || "notecard"}`}>
+          <div className="card-toolbar"><div /><div className="card-tools">{!gridEditorCard.title && !titleEditors.includes(gridEditorCard.id) && <button aria-label="Add title" onClick={() => addGridCardTitle(gridEditorCard.id)}><Type size={17} /></button>}<button className="card-delete" aria-label="Delete notecard" onClick={() => void deleteCard(gridEditorCard.id)}><Trash2 size={17} /></button></div></div>
+          {(gridEditorCard.title || titleEditors.includes(gridEditorCard.id)) && <input className="card-title" aria-label="Notecard title" value={gridEditorCard.title} onChange={(event) => updateCard(gridEditorCard.id, { title: event.target.value })} onBlur={() => { if (!gridEditorCard.title.trim()) setTitleEditors((current) => current.filter((id) => id !== gridEditorCard.id)); }} />}
+          <div className="card-body-scroll"><textarea ref={(element) => { if (element) fitCardBody(element); }} className="card-body" aria-label="Notecard text" value={gridEditorCard.content} onInput={(event) => fitCardBody(event.currentTarget)} onChange={(event) => updateCard(gridEditorCard.id, { content: event.target.value })} /></div>
+        </article>
+      </div>}
       {editingTopic && <TopicDialog topic={editingTopic} onChange={setEditingTopic} onSave={saveTopic} onDelete={deleteTopic} onClose={() => setEditingTopic(null)} />}
       {topicSettingsOpen && <TopicSettingsPlaceholder cardView={cardView} contentMode={activeTopic.contentMode} hasStickyContent={topicStickies.some((sticky) => Boolean(sticky.content.trim()))} hasCardContent={topicCards.some((card) => Boolean(card.title.trim() || card.content.trim()))} onCardViewChange={changeCardView} onContentModeChange={changeTopicContentMode} onClose={() => setTopicSettingsOpen(false)} />}
       {topicColorDraft !== null && <TopicColorDialog color={topicColorDraft} onChange={setTopicColorDraft} onSave={commitTopicColor} onClose={() => setTopicColorDraft(null)} />}
