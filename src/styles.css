@@ -336,6 +336,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .sticky-grid > .add-sticky:only-child { grid-column: 1 / -1; width: min(220px, calc(50% - 6px)); justify-self: center; }
   .dialog-backdrop { padding: 14px; }
   .topic-dialog { padding: 62px 20px 20px; }
+  .settings-dialog { padding: 20px; }
   .color-dialog { padding: 20px; }
   .topic-setting-row { align-items: stretch; flex-direction: column; }
   .topic-view-options { align-self: stretch; }
