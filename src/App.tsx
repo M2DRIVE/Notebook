@@ -12,6 +12,7 @@ type Topic = { id: number; name: string; color: string; sortOrder: number };
 type Sticky = { id: number; topicId: number; content: string; sortOrder: number };
 type NoteCard = { id: number; topicId: number; title: string; content: string; sortOrder: number };
 type NotebookData = { topics: Topic[]; stickies: Sticky[]; cards: NoteCard[] };
+type TopicDraft = Pick<Topic, "name" | "color">;
 
 const COLORS = ["#f26b5b", "#4ebc8b", "#5b9cf2", "#b783f4", "#e4a958", "#ec7aa9"];
 const TOPIC_LONG_PRESS_MS = 800;
@@ -46,6 +47,8 @@ export default function NotebookApp() {
   const [error, setError] = useState("");
   const [activeTopicId, setActiveTopicId] = useState<number | null>(null);
   const [editingTopic, setEditingTopic] = useState<Topic | null>(null);
+  const [creatingTopic, setCreatingTopic] = useState<TopicDraft | null>(null);
+  const [creatingTopicPending, setCreatingTopicPending] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [cardIndex, setCardIndex] = useState(0);
   const [cardView, setCardView] = useState<"deck" | "grid">("deck");
@@ -191,14 +194,20 @@ export default function NotebookApp() {
     }, 550));
   }
 
-  async function createTopic() {
+  function createTopic() {
+    setCreatingTopic({ name: "New topic", color: COLORS[data.topics.length % COLORS.length] });
+  }
+
+  async function confirmCreateTopic(draft: TopicDraft) {
+    setCreatingTopicPending(true);
     try {
-      const { topic } = await request("createTopic", { name: "New topic", color: COLORS[data.topics.length % COLORS.length] });
+      const { topic } = await request("createTopic", { name: draft.name, color: draft.color });
       setData((current) => ({ ...current, topics: [...current.topics, topic] }));
+      setCreatingTopic(null);
       setActiveTopicId(topic.id);
       setCardIndex(0);
-      setEditingTopic(topic);
     } catch { setError("The topic could not be created."); }
+    finally { setCreatingTopicPending(false); }
   }
 
   async function saveTopic(topic: Topic) {
@@ -861,6 +870,7 @@ export default function NotebookApp() {
           </div>
         </section>
         {editingTopic && <TopicDialog topic={editingTopic} onChange={setEditingTopic} onSave={saveTopic} onDelete={deleteTopic} onClose={() => setEditingTopic(null)} />}
+        {creatingTopic && <CreateTopicDialog draft={creatingTopic} pending={creatingTopicPending} onChange={setCreatingTopic} onCreate={confirmCreateTopic} onClose={() => { if (!creatingTopicPending) setCreatingTopic(null); }} />}
         {settingsOpen && <SettingsPlaceholder onClose={() => setSettingsOpen(false)} />}
       </main>
     );
@@ -921,7 +931,21 @@ export default function NotebookApp() {
         </div>
       </section>
       {editingTopic && <TopicDialog topic={editingTopic} onChange={setEditingTopic} onSave={saveTopic} onDelete={deleteTopic} onClose={() => setEditingTopic(null)} />}
+      {creatingTopic && <CreateTopicDialog draft={creatingTopic} pending={creatingTopicPending} onChange={setCreatingTopic} onCreate={confirmCreateTopic} onClose={() => { if (!creatingTopicPending) setCreatingTopic(null); }} />}
     </main>
+  );
+}
+
+function CreateTopicDialog({ draft, pending, onChange, onCreate, onClose }: { draft: TopicDraft; pending: boolean; onChange: (draft: TopicDraft) => void; onCreate: (draft: TopicDraft) => void; onClose: () => void }) {
+  return (
+    <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}>
+      <section className="topic-dialog" role="dialog" aria-modal="true" aria-labelledby="create-topic-dialog-title">
+        <div className="dialog-header"><h2 id="create-topic-dialog-title" className="sr-only">Create topic</h2><button className="icon-button" disabled={pending} onClick={onClose} aria-label="Close"><X size={19} /></button></div>
+        <label className="field-label"><span className="sr-only">Topic name</span><input autoFocus aria-label="Topic name" placeholder="Topic name" value={draft.name} maxLength={60} disabled={pending} onChange={(event) => onChange({ ...draft, name: event.target.value })} /></label>
+        <fieldset className="color-field" disabled={pending}><legend className="sr-only">Color</legend><div>{COLORS.map((color) => <button key={color} className={draft.color === color ? "active" : ""} style={{ background: color }} onClick={() => onChange({ ...draft, color })} aria-label={`Use ${color}`}>{draft.color === color && <Check size={17} strokeWidth={3} />}</button>)}</div></fieldset>
+        <div className="dialog-actions create-topic-actions"><button className="quiet-button" disabled={pending} onClick={onClose}>Cancel</button><button className="primary-button" disabled={pending || !draft.name.trim()} onClick={() => onCreate({ ...draft, name: draft.name.trim() })}>{pending ? "Creating…" : "Create"}</button></div>
+      </section>
+    </div>
   );
 }
 

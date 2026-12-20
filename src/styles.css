@@ -224,6 +224,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .danger-button, .quiet-button { min-height: 40px; display: inline-flex; align-items: center; gap: 7px; padding: 0 11px; border: 0; border-radius: 10px; background: transparent; cursor: pointer; }
 .danger-button { color: #da786f; }.danger-button:hover { background: rgba(242,107,91,.08); }.quiet-button { color: #979da7; }.quiet-button:hover { color: white; }
 .dialog-actions .primary-button { min-height: 40px; }
+.create-topic-actions { justify-content: flex-end; }
+.dialog-actions button:disabled, .dialog-header button:disabled { opacity: .45; cursor: default; }
 
 @media (max-width: 1100px) {
   .workspace-shell { grid-template-columns: 205px minmax(0,1fr); }
