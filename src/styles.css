@@ -307,7 +307,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .notecard-section { transition: padding-top .36s cubic-bezier(.2,.82,.28,1); }
   .section-heading { margin-bottom: 15px; }
   .section-heading > button { font-size: 0; }.section-heading > button svg { margin: 0; }
-  .deck-wrap { height: clamp(340px, 39dvh, 390px); min-height: 0; padding: 0 12px 18px; transition-property: height, padding; }
+  .deck-wrap { height: clamp(340px, 39dvh, 390px); min-height: 0; padding: 0 12px 18px; overflow: visible; transition-property: height, padding; }
   .section-empty { min-height: clamp(340px, 39dvh, 390px); }
   .deck-wrap.is-writing { height: calc(100dvh - env(safe-area-inset-top) - 36px); min-height: 440px; max-height: 720px; padding-right: 0; padding-left: 0; }
   .card-deck { height: 100%; }
