@@ -43,6 +43,7 @@ export default function NotebookApp() {
   const [dragging, setDragging] = useState(false);
   const [swipeOut, setSwipeOut] = useState<-1 | 0 | 1>(0);
   const [swipeDuration, setSwipeDuration] = useState(280);
+  const [createdCardId, setCreatedCardId] = useState<number | null>(null);
   const [titleEditors, setTitleEditors] = useState<number[]>([]);
   const [writingCardId, setWritingCardId] = useState<number | null>(null);
   const [writingExpanded, setWritingExpanded] = useState(false);
@@ -411,6 +412,7 @@ export default function NotebookApp() {
       const { card } = await request("createCard", { topicId: activeTopic.id });
       setData((current) => ({ ...current, cards: [...current.cards, card] }));
       setCardIndex(topicCards.length);
+      setCreatedCardId(card.id);
     } catch { setError("The notecard could not be created."); }
   }
 
@@ -879,7 +881,7 @@ export default function NotebookApp() {
               <div className={`deck-wrap ${writingMode ? "is-writing" : ""}`}>
                 <div className={`card-deck ${swipeOut ? "is-swiping" : ""} ${dragging ? "is-dragging" : ""} ${writingMode ? "is-writing" : ""}`} style={{ "--swipe-duration": `${swipeDuration}ms` } as CSSProperties}>
                   {visibleCards.map((card, depth) => (
-                    <article ref={(element) => { if (element) cardElements.current.set(card.id, element); else cardElements.current.delete(card.id); }} key={card.id} className={`note-card depth-${depth}`} style={depth === 0 && !swipeOut ? { transform: `translate3d(${dragX}px, 0, 0) rotate(${dragX / 22}deg)` } : depth === 1 && dragging ? { transform: `translate3d(${15 * (1 - dragProgress)}px, ${14 * (1 - dragProgress)}px, 0) scale(${0.96 + 0.04 * dragProgress}) rotate(${1 - dragProgress}deg)`, opacity: 0.66 + 0.34 * dragProgress } : undefined} onPointerDown={depth === 0 && !writingActive ? (event) => { if (event.pointerType !== "mouse" && !(event.target as HTMLElement).closest("button")) onDragStart(event); } : undefined} onPointerMove={depth === 0 && !writingActive ? onDragMove : undefined} onPointerUp={depth === 0 && !writingActive ? onDragEnd : undefined} onPointerCancel={depth === 0 && !writingActive ? onDragCancel : undefined}>
+                    <article ref={(element) => { if (element) cardElements.current.set(card.id, element); else cardElements.current.delete(card.id); }} key={card.id} className={`note-card depth-${depth} ${depth === 0 && createdCardId === card.id ? "just-created" : ""}`} style={depth === 0 && !swipeOut ? { transform: `translate3d(${dragX}px, 0, 0) rotate(${dragX / 22}deg)` } : depth === 1 && dragging ? { transform: `translate3d(${15 * (1 - dragProgress)}px, ${14 * (1 - dragProgress)}px, 0) scale(${0.96 + 0.04 * dragProgress}) rotate(${1 - dragProgress}deg)`, opacity: 0.66 + 0.34 * dragProgress } : undefined} onAnimationEnd={(event) => { if (event.target === event.currentTarget && createdCardId === card.id) setCreatedCardId(null); }} onPointerDown={depth === 0 && !writingActive ? (event) => { if (event.pointerType !== "mouse" && !(event.target as HTMLElement).closest("button")) onDragStart(event); } : undefined} onPointerMove={depth === 0 && !writingActive ? onDragMove : undefined} onPointerUp={depth === 0 && !writingActive ? onDragEnd : undefined} onPointerCancel={depth === 0 && !writingActive ? onDragCancel : undefined}>
                       {depth === 0 && writingMode && <><span className="writing-margin-zone writing-margin-left" aria-hidden="true" onPointerDown={dismissKeyboardFromWritingMargin} /><span className="writing-margin-zone writing-margin-right" aria-hidden="true" onPointerDown={dismissKeyboardFromWritingMargin} /><span className="writing-top-gesture" aria-hidden="true" onPointerDown={startWritingExitGesture} onPointerMove={handleWritingMarginPointerMove} onPointerUp={(event) => finishWritingMarginGesture(event, card.id)} onPointerCancel={cancelWritingMarginGesture} /></>}
                       {depth === 0 ? <>
                         <div className="card-toolbar"><button className="drag-handle" aria-label="Drag to change notecard" onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragCancel}><GripHorizontal size={21} /></button><div className="card-tools">{!card.title && !titleEditors.includes(card.id) && <button aria-label="Add title" onClick={() => setTitleEditors((current) => [...current, card.id])}><Type size={17} /></button>}<button className="card-delete" aria-label="Delete notecard" onClick={() => deleteCard(card.id)}><Trash2 size={17} /></button></div></div>
