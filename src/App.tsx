@@ -714,6 +714,10 @@ export default function NotebookApp() {
 
   async function deleteTopic(topic: Topic) {
     if (!window.confirm(`Delete “${topic.name}” and every note inside it?`)) return;
+    const deletedIndex = data.topics.findIndex((item) => item.id === topic.id);
+    const adjacentTopicId = deletedIndex > 0
+      ? data.topics[deletedIndex - 1]?.id ?? null
+      : data.topics[deletedIndex + 1]?.id ?? null;
     try {
       await request("deleteTopic", { id: topic.id });
       setData((current) => ({
@@ -722,7 +726,10 @@ export default function NotebookApp() {
         cards: current.cards.filter((item) => item.topicId !== topic.id),
       }));
       setEditingTopic(null);
-      if (activeTopicId === topic.id) setActiveTopicId(null);
+      if (activeTopicId === topic.id) {
+        setActiveTopicId(adjacentTopicId);
+        setCardIndex(0);
+      }
     } catch { setError("The topic could not be deleted."); }
   }
 
