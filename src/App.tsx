@@ -2,13 +2,14 @@
 
 import {
   Check, GripHorizontal, Layers3, LayoutGrid, MoreHorizontal, Plus, Settings2,
-  Trash2, Type, X,
+  StickyNote, Trash2, Type, X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import type { CSSProperties, DragEvent, MouseEvent, PointerEvent, UIEvent } from "react";
 
-type Topic = { id: number; name: string; color: string; sortOrder: number };
+type TopicContentMode = "both" | "cards" | "stickies";
+type Topic = { id: number; name: string; color: string; contentMode: TopicContentMode; sortOrder: number };
 type Sticky = { id: number; topicId: number; content: string; sortOrder: number };
 type NoteCard = { id: number; topicId: number; title: string; content: string; sortOrder: number };
 type NotebookData = { topics: Topic[]; stickies: Sticky[]; cards: NoteCard[] };
@@ -315,6 +316,31 @@ export default function NotebookApp() {
   function changeCardView(view: "deck" | "grid") {
     if (writingCardId !== null) closeCardWriting(writingCardId);
     setCardView(view);
+  }
+
+  async function changeTopicContentMode(contentMode: TopicContentMode) {
+    if (!activeTopic || contentMode === activeTopic.contentMode) return;
+    const hasStickyContent = topicStickies.some((sticky) => sticky.content.trim());
+    const hasCardContent = topicCards.some((card) => card.title.trim() || card.content.trim());
+    if (contentMode === "cards" && hasStickyContent) return;
+    if (contentMode === "stickies" && hasCardContent) return;
+    const previousMode = activeTopic.contentMode;
+    if (writingCardId !== null) closeCardWriting(writingCardId);
+    setData((current) => ({
+      ...current,
+      topics: current.topics.map((topic) => topic.id === activeTopic.id ? { ...topic, contentMode } : topic),
+    }));
+    setSaveState("saving");
+    try {
+      await request("updateTopicContentMode", { id: activeTopic.id, contentMode });
+      setSaveState("saved");
+    } catch {
+      setData((current) => ({
+        ...current,
+        topics: current.topics.map((topic) => topic.id === activeTopic.id ? { ...topic, contentMode: previousMode } : topic),
+      }));
+      setError("The topic content setting could not be saved.");
+    }
   }
 
   function toggleSidebarTopicMenu(event: MouseEvent<HTMLButtonElement>, topicId: number) {
@@ -1146,6 +1172,8 @@ export default function NotebookApp() {
   const writingActive = writingCardId === topicCards[cardIndex]?.id;
   const writingMode = writingExpanded && writingActive;
   const canSwipeCards = topicCards.length > 1;
+  const showNotecards = activeTopic.contentMode !== "stickies";
+  const showStickies = activeTopic.contentMode !== "cards";
   const sidebarMenuTopic = sidebarMenu ? data.topics.find((topic) => topic.id === sidebarMenu.topicId) ?? null : null;
   return (
     <>
@@ -1179,7 +1207,7 @@ export default function NotebookApp() {
         </header>
         {error && <div className="error-banner workspace-error">{error}<button onClick={() => setError("")}><X size={16} /></button></div>}
         <div className={`workspace-grid ${writingMode ? "is-writing" : ""}`}>
-          <section className="notecard-section">
+          {showNotecards && <section className="notecard-section">
             {topicCards.length > 0 && cardView === "deck" && <button className="section-add notecard-add notecard-add-mobile" onClick={createCard} aria-label="Create notecard"><Plus size={18} /></button>}
             {topicCards.length ? (
               cardView === "grid" ? <div className="notecard-grid">
@@ -1201,17 +1229,17 @@ export default function NotebookApp() {
                 <button className="section-add notecard-add notecard-add-desktop" onClick={createCard} aria-label="Create notecard"><Plus size={18} /></button>
               </div>
             ) : <button className="section-empty notecard-empty" onClick={createCard} aria-label="Create notecard"><Plus size={27} /></button>}
-          </section>
-          <section className="sticky-section">
+          </section>}
+          {showStickies && <section className="sticky-section">
             <div className="sticky-grid">
               {topicStickies.map((note) => <article className="sticky-card" key={note.id}><textarea aria-label="Sticky note" value={note.content} onChange={(event) => updateSticky(note.id, event.target.value)} /><button aria-label="Delete sticky note" onPointerDown={(event) => event.preventDefault()} onClick={() => deleteSticky(note.id)}><Trash2 size={15} /></button></article>)}
               <button className="add-sticky" onClick={createSticky} aria-label="Create sticky note"><Plus size={23} /></button>
             </div>
-          </section>
+          </section>}
         </div>
       </section>
       {editingTopic && <TopicDialog topic={editingTopic} onChange={setEditingTopic} onSave={saveTopic} onDelete={deleteTopic} onClose={() => setEditingTopic(null)} />}
-      {topicSettingsOpen && <TopicSettingsPlaceholder cardView={cardView} onCardViewChange={changeCardView} onClose={() => setTopicSettingsOpen(false)} />}
+      {topicSettingsOpen && <TopicSettingsPlaceholder cardView={cardView} contentMode={activeTopic.contentMode} hasStickyContent={topicStickies.some((sticky) => Boolean(sticky.content.trim()))} hasCardContent={topicCards.some((card) => Boolean(card.title.trim() || card.content.trim()))} onCardViewChange={changeCardView} onContentModeChange={changeTopicContentMode} onClose={() => setTopicSettingsOpen(false)} />}
       {topicColorDraft !== null && <TopicColorDialog color={topicColorDraft} onChange={setTopicColorDraft} onSave={commitTopicColor} onClose={() => setTopicColorDraft(null)} />}
       {creatingTopic && <CreateTopicDialog draft={creatingTopic} pending={creatingTopicPending} onChange={setCreatingTopic} onCreate={confirmCreateTopic} onClose={() => { if (!creatingTopicPending) setCreatingTopic(null); }} />}
     </main>
@@ -1243,13 +1271,13 @@ function SettingsPlaceholder({ onClose }: { onClose: () => void }) {
   );
 }
 
-function TopicSettingsPlaceholder({ cardView, onCardViewChange, onClose }: { cardView: "deck" | "grid"; onCardViewChange: (view: "deck" | "grid") => void; onClose: () => void }) {
+function TopicSettingsPlaceholder({ cardView, contentMode, hasStickyContent, hasCardContent, onCardViewChange, onContentModeChange, onClose }: { cardView: "deck" | "grid"; contentMode: TopicContentMode; hasStickyContent: boolean; hasCardContent: boolean; onCardViewChange: (view: "deck" | "grid") => void; onContentModeChange: (mode: TopicContentMode) => void; onClose: () => void }) {
   return (
     <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}>
       <section className="topic-dialog settings-dialog" role="dialog" aria-modal="true" aria-labelledby="topic-settings-placeholder-title">
         <div className="settings-dialog-header"><div><span>Topic</span><h2 id="topic-settings-placeholder-title">Settings</h2></div><button autoFocus className="icon-button" onClick={onClose} onKeyDown={(event) => { if (event.key === "Escape") onClose(); }} aria-label="Close settings"><X size={19} /></button></div>
+        <div className="topic-setting-row"><div><strong>Topic content</strong></div><div className="topic-view-options topic-content-options" role="group" aria-label="Topic content"><button className={contentMode === "both" ? "active" : ""} aria-pressed={contentMode === "both"} onClick={() => onContentModeChange("both")}><LayoutGrid size={16} /> Both</button><button className={contentMode === "cards" ? "active" : ""} aria-pressed={contentMode === "cards"} disabled={hasStickyContent && contentMode !== "cards"} onClick={() => onContentModeChange("cards")}><Layers3 size={16} /> Cards</button><button className={contentMode === "stickies" ? "active" : ""} aria-pressed={contentMode === "stickies"} disabled={hasCardContent && contentMode !== "stickies"} onClick={() => onContentModeChange("stickies")}><StickyNote size={16} /> Sticky</button></div></div>
         <div className="topic-setting-row"><div><strong>Notecard layout</strong></div><div className="topic-view-options" role="group" aria-label="Notecard layout"><button className={cardView === "deck" ? "active" : ""} aria-pressed={cardView === "deck"} onClick={() => onCardViewChange("deck")}><Layers3 size={17} /> Swipe</button><button className={cardView === "grid" ? "active" : ""} aria-pressed={cardView === "grid"} onClick={() => onCardViewChange("grid")}><LayoutGrid size={17} /> Grid</button></div></div>
-        <div className="topic-settings-future"><Settings2 size={20} aria-hidden="true" /><span>More topic settings will appear here later.</span></div>
       </section>
     </div>
   );

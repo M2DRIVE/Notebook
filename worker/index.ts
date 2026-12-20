@@ -1,4 +1,5 @@
-type Topic = { id: number; name: string; color: string; sortOrder: number };
+type TopicContentMode = "both" | "cards" | "stickies";
+type Topic = { id: number; name: string; color: string; contentMode: TopicContentMode; sortOrder: number };
 type Sticky = { id: number; topicId: number; content: string; sortOrder: number };
 type NoteCard = { id: number; topicId: number; title: string; content: string; sortOrder: number };
 type NotebookBackup = { topics: Topic[]; stickies: Sticky[]; cards: NoteCard[] };
@@ -26,7 +27,7 @@ export default {
         const topic = await env.DB.prepare(
           `INSERT INTO topics (user_id, name, color, sort_order)
            VALUES (?, ?, ?, ?)
-           RETURNING id, name, color, sort_order AS sortOrder`,
+           RETURNING id, name, color, content_mode AS contentMode, sort_order AS sortOrder`,
         ).bind(ownerId, clean(body.name, 60) || "New topic", clean(body.color, 16) || "#5b9cf2", count).first<Topic>();
         return json({ topic });
       }
@@ -36,6 +37,32 @@ export default {
           `UPDATE topics SET name = ?, color = ?, updated_at = CURRENT_TIMESTAMP
            WHERE id = ? AND user_id = ?`,
         ).bind(clean(body.name, 60) || "Untitled topic", clean(body.color, 16) || "#5b9cf2", numberId(body.id), ownerId).run();
+        return json({ ok: true });
+      }
+
+      if (action === "updateTopicContentMode") {
+        const id = numberId(body.id);
+        const contentMode = topicContentMode(body.contentMode);
+        if (contentMode === "cards") {
+          const stickies = await env.DB.prepare(
+            "SELECT COUNT(*) AS count FROM stickies WHERE topic_id = ? AND user_id = ? AND TRIM(content) <> ''",
+          ).bind(id, ownerId).first<{ count: number }>();
+          if (Number(stickies?.count ?? 0) > 0) {
+            return json({ error: "Clear this topic's sticky-note text before switching to notecards only." }, 409);
+          }
+        }
+        if (contentMode === "stickies") {
+          const cards = await env.DB.prepare(
+            "SELECT COUNT(*) AS count FROM note_cards WHERE topic_id = ? AND user_id = ? AND (TRIM(title) <> '' OR TRIM(content) <> '')",
+          ).bind(id, ownerId).first<{ count: number }>();
+          if (Number(cards?.count ?? 0) > 0) {
+            return json({ error: "Clear this topic's notecard text before switching to sticky notes only." }, 409);
+          }
+        }
+        const result = await env.DB.prepare(
+          "UPDATE topics SET content_mode = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
+        ).bind(contentMode, id, ownerId).run();
+        if (!result.meta.changes) return json({ error: "Topic not found" }, 404);
         return json({ ok: true });
       }
 
@@ -65,7 +92,9 @@ export default {
 
       if (action === "createSticky") {
         const topicId = numberId(body.topicId);
-        if (!(await ownsTopic(env.DB, ownerId, topicId))) return json({ error: "Topic not found" }, 404);
+        const contentMode = await readTopicContentMode(env.DB, ownerId, topicId);
+        if (!contentMode) return json({ error: "Topic not found" }, 404);
+        if (contentMode === "cards") return json({ error: "Sticky notes are disabled for this topic" }, 409);
         const row = await env.DB.prepare(
           `INSERT INTO stickies (user_id, topic_id, sort_order)
            VALUES (?, ?, (SELECT COUNT(*) FROM stickies WHERE user_id = ? AND topic_id = ?))
@@ -89,7 +118,9 @@ export default {
 
       if (action === "createCard") {
         const topicId = numberId(body.topicId);
-        if (!(await ownsTopic(env.DB, ownerId, topicId))) return json({ error: "Topic not found" }, 404);
+        const contentMode = await readTopicContentMode(env.DB, ownerId, topicId);
+        if (!contentMode) return json({ error: "Topic not found" }, 404);
+        if (contentMode === "stickies") return json({ error: "Notecards are disabled for this topic" }, 409);
         const row = await env.DB.prepare(
           `INSERT INTO note_cards (user_id, topic_id, sort_order)
            VALUES (?, ?, (SELECT COUNT(*) FROM note_cards WHERE user_id = ? AND topic_id = ?))
@@ -147,7 +178,7 @@ function authenticatedEmail(request: Request, env: Env) {
 
 async function readNotebook(db: D1Database, ownerId: string): Promise<NotebookBackup> {
   const [topics, stickies, cards] = await db.batch([
-    db.prepare("SELECT id, name, color, sort_order AS sortOrder FROM topics WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
+    db.prepare("SELECT id, name, color, content_mode AS contentMode, sort_order AS sortOrder FROM topics WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
     db.prepare("SELECT id, topic_id AS topicId, content, sort_order AS sortOrder FROM stickies WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
     db.prepare("SELECT id, topic_id AS topicId, title, content, sort_order AS sortOrder FROM note_cards WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
   ]);
@@ -163,8 +194,11 @@ async function countRows(db: D1Database, table: "topics", ownerId: string) {
   return Number(row?.count ?? 0);
 }
 
-async function ownsTopic(db: D1Database, ownerId: string, topicId: number) {
-  return Boolean(await db.prepare("SELECT id FROM topics WHERE id = ? AND user_id = ?").bind(topicId, ownerId).first());
+async function readTopicContentMode(db: D1Database, ownerId: string, topicId: number) {
+  const topic = await db.prepare(
+    "SELECT content_mode AS contentMode FROM topics WHERE id = ? AND user_id = ?",
+  ).bind(topicId, ownerId).first<{ contentMode: TopicContentMode }>();
+  return topic?.contentMode ?? null;
 }
 
 async function replaceNotebook(db: D1Database, ownerId: string, backup: NotebookBackup) {
@@ -175,10 +209,17 @@ async function replaceNotebook(db: D1Database, ownerId: string, backup: Notebook
   ]);
 
   const topicMap = new Map<number, number>();
+  const topicsWithStickyContent = new Set(backup.stickies.filter((sticky) => clean(sticky.content, 10000).trim()).map((sticky) => sticky.topicId));
+  const topicsWithCardContent = new Set(backup.cards.filter((card) => clean(card.title, 200).trim() || clean(card.content, 50000).trim()).map((card) => card.topicId));
   for (const [index, topic] of backup.topics.entries()) {
+    const requestedMode = topicContentMode(topic.contentMode);
+    const contentMode = requestedMode === "cards" && topicsWithStickyContent.has(topic.id)
+      || requestedMode === "stickies" && topicsWithCardContent.has(topic.id)
+      ? "both"
+      : requestedMode;
     const created = await db.prepare(
-      "INSERT INTO topics (user_id, name, color, sort_order) VALUES (?, ?, ?, ?) RETURNING id",
-    ).bind(ownerId, clean(topic.name, 60) || "Untitled topic", clean(topic.color, 16) || "#5b9cf2", safeOrder(topic.sortOrder, index)).first<{ id: number }>();
+      "INSERT INTO topics (user_id, name, color, content_mode, sort_order) VALUES (?, ?, ?, ?, ?) RETURNING id",
+    ).bind(ownerId, clean(topic.name, 60) || "Untitled topic", clean(topic.color, 16) || "#5b9cf2", contentMode, safeOrder(topic.sortOrder, index)).first<{ id: number }>();
     if (created) topicMap.set(topic.id, created.id);
   }
 
@@ -218,6 +259,10 @@ function validateBackup(value: unknown): NotebookBackup {
 
 function clean(value: unknown, limit: number) {
   return typeof value === "string" ? value.slice(0, limit) : "";
+}
+
+function topicContentMode(value: unknown): TopicContentMode {
+  return value === "cards" || value === "stickies" ? value : "both";
 }
 
 function numberId(value: unknown) {
