@@ -204,7 +204,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .notecard-grid-card:hover, .notecard-grid-card:focus-visible { z-index: 2; transform: translateY(-5px) scale(1.025); border-color: rgba(255,255,255,.25); box-shadow: 0 24px 52px rgba(0,0,0,.38); }
 .notecard-grid-number { position: absolute; top: 16px; right: 18px; color: #5f6671; font-size: .7rem; font-weight: 700; letter-spacing: .08em; }
 .notecard-grid-card strong { margin-bottom: 8px; overflow: hidden; color: #f0efe9; font-size: 1.05rem; text-overflow: ellipsis; white-space: nowrap; }
-.notecard-grid-card p { display: -webkit-box; margin: 0; overflow: hidden; color: #c5c5c0; font-size: .92rem; line-height: 28px; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 6; }
+.notecard-grid-card p { display: -webkit-box; margin: 0; overflow: hidden; color: #c5c5c0; font-size: .92rem; line-height: 28px; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; }
 .notecard-grid-card p:only-child { color: #686f79; }
 .notecard-grid-card.just-created { animation: new-notecard-grid-arrive 360ms cubic-bezier(.2,.88,.3,1) both; }
 .notecard-grid-add { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; border-style: dashed; background: transparent; color: #69717c; }
