@@ -561,24 +561,37 @@ export default function NotebookApp() {
     let outgoingClone: HTMLElement | null = null;
     let outgoingVisual = outgoing;
     if (needsSwipeClone) {
+      const deckRect = outgoing.parentElement?.getBoundingClientRect();
+      const outgoingRect = outgoing.getBoundingClientRect();
       outgoingClone = outgoing.cloneNode(true) as HTMLElement;
       outgoingClone.setAttribute("aria-hidden", "true");
       outgoingClone.style.pointerEvents = "none";
       outgoingClone.style.transition = "none";
       outgoingClone.style.transform = outgoingStyle.transform;
       outgoingClone.style.opacity = outgoingStyle.opacity;
-      outgoingClone.style.zIndex = "10";
+      outgoingClone.style.position = "fixed";
+      outgoingClone.style.inset = "auto";
+      outgoingClone.style.top = `${deckRect?.top ?? outgoingRect.top}px`;
+      outgoingClone.style.left = `${deckRect?.left ?? outgoingRect.left}px`;
+      outgoingClone.style.width = `${deckRect?.width ?? outgoingRect.width}px`;
+      outgoingClone.style.height = `${deckRect?.height ?? outgoingRect.height}px`;
+      outgoingClone.style.margin = "0";
+      outgoingClone.style.zIndex = "100";
       const sourceFields = outgoing.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea");
       const clonedFields = outgoingClone.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea");
       sourceFields.forEach((field, index) => {
         const clone = clonedFields[index];
         if (!clone) return;
-        clone.value = field.value;
-        clone.scrollTop = field.scrollTop;
-        clone.scrollLeft = field.scrollLeft;
-        clone.tabIndex = -1;
+        const snapshot = document.createElement("div");
+        snapshot.className = `${clone.className} swipe-field-snapshot`;
+        snapshot.textContent = field.value || "\u00a0";
+        snapshot.style.cssText = clone.style.cssText;
+        if (field instanceof HTMLTextAreaElement) {
+          snapshot.style.height = field.style.height || `${field.scrollHeight}px`;
+        }
+        clone.replaceWith(snapshot);
       });
-      outgoing.parentElement?.appendChild(outgoingClone);
+      document.body.appendChild(outgoingClone);
       const sourceScrollers = outgoing.querySelectorAll<HTMLElement>(".card-body-scroll");
       const clonedScrollers = outgoingClone.querySelectorAll<HTMLElement>(".card-body-scroll");
       sourceScrollers.forEach((scroller, index) => {
@@ -586,7 +599,6 @@ export default function NotebookApp() {
       });
       void outgoingClone.offsetWidth;
       outgoing.style.transition = "none";
-      outgoing.style.opacity = "0";
       outgoingVisual = outgoingClone;
     }
     const secondCard = topicCards[(target + direction + topicCards.length) % topicCards.length];
@@ -596,10 +608,14 @@ export default function NotebookApp() {
     const travel = Math.max(window.innerWidth, outgoing.getBoundingClientRect().width * 1.35);
     const endX = direction === 1 ? -travel : travel;
     const easing = "cubic-bezier(.2,.76,.24,1)";
-    const outgoingAnimation = outgoingVisual.animate([
+    const outgoingKeyframes: Keyframe[] = [
       { transform: outgoingStyle.transform, opacity: Number(outgoingStyle.opacity) },
       { transform: `translate3d(${endX}px, 0, 0) rotate(${direction === 1 ? -13 : 13}deg)`, opacity: 0 },
-    ], { duration, easing, fill: "both" });
+    ];
+    const outgoingAnimation = outgoingVisual.animate(outgoingKeyframes, { duration, easing, fill: "both" });
+    const originalOutgoingAnimation = outgoingClone
+      ? outgoing.animate(outgoingKeyframes, { duration, easing, fill: "both" })
+      : null;
     const incomingAnimation = incoming.animate([
       { transform: incomingStyle.transform, opacity: Number(incomingStyle.opacity) },
       { transform: "translate3d(0, 0, 0) scale(1) rotate(0deg)", opacity: 1 },
@@ -619,12 +635,17 @@ export default function NotebookApp() {
         { transform: "translate3d(26px, 27px, 0) scale(.92) rotate(2deg)", opacity: .34 },
       ], { duration, easing, fill: "both" }));
     }
-    const animations = [outgoingAnimation, incomingAnimation, ...layerAnimations];
+    const animations = [outgoingAnimation, ...(originalOutgoingAnimation ? [originalOutgoingAnimation] : []), incomingAnimation, ...layerAnimations];
     runningCardAnimations.current = animations;
     setSwipeDuration(duration);
     setSwipeOut(direction);
     void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
-      if (runningCardAnimations.current !== animations) return;
+      if (runningCardAnimations.current !== animations) {
+        outgoingClone?.remove();
+        outgoing.style.removeProperty("opacity");
+        outgoing.style.removeProperty("transition");
+        return;
+      }
       const shiftedLayers = [secondLayer, thirdLayer].filter((element): element is HTMLElement => Boolean(element && element !== outgoing && element !== incoming));
       const participants = [...new Set([incoming, outgoing, ...shiftedLayers])];
       participants.forEach((element) => { element.style.transition = "none"; });
@@ -1089,8 +1110,8 @@ function TopicColorDialog({ color, onChange, onSave, onClose }: { color: string;
   return (
     <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}>
       <section className="topic-dialog color-dialog" role="dialog" aria-modal="true" aria-labelledby="color-dialog-title">
-        <div className="color-dialog-header"><div><span>Topic</span><h2 id="color-dialog-title">Color</h2></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={19} /></button></div>
-        <fieldset className="color-field color-dialog-options"><legend className="sr-only">Color</legend><div>{COLORS.map((option) => <button autoFocus={option === color} key={option} className={color === option ? "active" : ""} style={{ background: option }} onClick={() => onChange(option)} aria-label={`Use ${option}`}>{color === option && <Check size={18} strokeWidth={3} />}</button>)}</div></fieldset>
+        <div className="color-dialog-header"><div><span>Topic</span><h2 id="color-dialog-title">Bookmark color</h2></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={19} /></button></div>
+        <fieldset className="color-field color-dialog-options"><legend className="sr-only">Bookmark color</legend><div>{COLORS.map((option) => <button autoFocus={option === color} key={option} className={color === option ? "active" : ""} style={{ background: option }} onClick={() => onChange(option)} aria-label={`Use ${option}`}>{color === option && <Check size={18} strokeWidth={3} />}</button>)}</div></fieldset>
         <div className="dialog-actions color-dialog-actions"><button className="quiet-button" onClick={onClose}>Cancel</button><button className="primary-button" onClick={onSave}>Save color</button></div>
       </section>
     </div>
