@@ -192,7 +192,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .card-preview { height: 100%; display: flex; flex-direction: column; padding-top: 50px; overflow: hidden; pointer-events: none; }
 .card-preview-title { height: 38px; flex: none; margin: 7px 58px 2px; overflow: hidden; color: #f2f0e9; font-size: 1.2rem; font-weight: 650; line-height: 38px; letter-spacing: -.02em; white-space: nowrap; text-overflow: ellipsis; }
 .card-preview-body { flex: 1; margin: 2px 58px 40px; overflow: hidden; background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 31px, rgba(137,157,179,.16) 31px, rgba(137,157,179,.16) 32px); background-position: center 0; background-size: calc(100% - 7px) 32px; background-repeat: repeat-y; color: #d1d0ca; font-size: 1rem; line-height: 32px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.section-empty { width: 100%; min-height: 490px; display: grid; place-content: center; justify-items: center; gap: 8px; border: 1px dashed var(--line); border-radius: 20px; background: rgba(255,255,255,.015); color: #6e7580; cursor: pointer; }
+.section-empty { width: min(100%, 590px); min-height: 490px; display: grid; place-content: center; justify-items: center; gap: 8px; margin: 0 auto; border: 1px dashed var(--line); border-radius: 20px; background: rgba(255,255,255,.015); color: #6e7580; cursor: pointer; }
 .section-empty strong { margin-top: 8px; color: #c4c8ce; font-size: .95rem; }.section-empty span { font-size: .8rem; }
 .section-empty:hover { border-color: rgba(255,255,255,.2); color: #aab0ba; background: rgba(255,255,255,.02); }
 
@@ -286,6 +286,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .section-heading { margin-bottom: 15px; }
   .section-heading > button { font-size: 0; }.section-heading > button svg { margin: 0; }
   .deck-wrap { height: clamp(340px, 39dvh, 390px); min-height: 0; padding: 0 12px 18px; transition-property: height, padding; }
+  .section-empty { min-height: clamp(340px, 39dvh, 390px); }
   .deck-wrap.is-writing { height: calc(100dvh - env(safe-area-inset-top) - 36px); min-height: 440px; max-height: 720px; padding-right: 0; padding-left: 0; }
   .card-deck { height: 100%; }
   .card-deck.is-writing { width: calc(100% + 12px); height: 100%; }
