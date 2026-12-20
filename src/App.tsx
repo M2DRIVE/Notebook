@@ -1,8 +1,8 @@
 "use client";
 
 import {
-  Check, GripHorizontal, Layers3, LayoutGrid, MoreHorizontal, Plus, Settings2,
-  StickyNote, Trash2, Type, X,
+  Check, GripHorizontal, Layers3, LayoutGrid, MoreHorizontal, PanelLeftClose,
+  PanelLeftOpen, Plus, Settings2, StickyNote, Trash2, Type, X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
@@ -69,6 +69,7 @@ export default function NotebookApp() {
   const [creatingTopic, setCreatingTopic] = useState<TopicDraft | null>(null);
   const [creatingTopicPending, setCreatingTopicPending] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [cardIndex, setCardIndex] = useState(0);
   const [cardView, setCardView] = useState<"deck" | "grid">("deck");
   const [, setSaveState] = useState<"saved" | "saving">("saved");
@@ -1189,9 +1190,10 @@ export default function NotebookApp() {
         </div>
       </section>
     </main>
-    <main ref={workspaceShellRef} className={`workspace-shell ${writingActive ? "is-writing-active" : ""} ${writingMode ? "is-writing" : ""}`} style={{ "--topic-color": activeTopic.color } as CSSProperties} onClickCapture={(event) => { if (Date.now() < suppressTopicPageClickUntil.current) { event.preventDefault(); event.stopPropagation(); } }} onPointerDown={startTopicBackSwipe} onPointerMove={moveTopicBackSwipe} onPointerUp={finishTopicBackSwipe} onPointerCancel={cancelTopicBackSwipe}>
+    <main ref={workspaceShellRef} className={`workspace-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${writingActive ? "is-writing-active" : ""} ${writingMode ? "is-writing" : ""}`} style={{ "--topic-color": activeTopic.color } as CSSProperties} onClickCapture={(event) => { if (Date.now() < suppressTopicPageClickUntil.current) { event.preventDefault(); event.stopPropagation(); } }} onPointerDown={startTopicBackSwipe} onPointerMove={moveTopicBackSwipe} onPointerUp={finishTopicBackSwipe} onPointerCancel={cancelTopicBackSwipe}>
       <aside className="workspace-sidebar">
         <button className="brand-lockup sidebar-brand" onClick={() => setActiveTopicId(null)}><NotebookLogo /><span>Notebook</span></button>
+        <button className="sidebar-collapse" aria-label="Hide sidebar" title="Hide sidebar" onClick={() => setSidebarCollapsed(true)}><PanelLeftClose size={18} /></button>
         <nav className="topic-nav">{data.topics.map((topic) => <div key={topic.id} className={`sidebar-topic-row ${sidebarMenu?.topicId === topic.id ? "menu-open" : ""} ${renamingSidebarTopicId === topic.id ? "renaming" : ""}`}>
           <button data-topic-id={topic.id} draggable={renamingSidebarTopicId !== topic.id} className={`sidebar-topic-main ${topic.id === activeTopic.id ? "active" : ""} ${draggedTopicId === topic.id ? "dragging" : ""} ${topicDropTarget === topic.id && draggedTopicId !== topic.id ? "drag-over" : ""}`} aria-grabbed={draggedTopicId === topic.id} onDragStart={(event) => beginTopicDrag(event, topic.id)} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }} onDragEnter={(event) => enterTopicDropZone(event, topic.id)} onDrop={(event) => dropTopic(event, topic.id)} onDragEnd={finishTopicDrag} onPointerDown={(event) => beginTopicPointerDrag(event, topic.id)} onPointerMove={moveTopicPointerDrag} onPointerUp={endTopicPointerDrag} onPointerCancel={cancelTopicPointerDrag} onClick={() => openTopic(topic.id)} disabled={renamingSidebarTopicId === topic.id}><span style={{ background: topic.color }} />{renamingSidebarTopicId !== topic.id && <em>{topic.name}</em>}</button>
           {renamingSidebarTopicId === topic.id && <input className="sidebar-rename-input" autoFocus aria-label={`Rename ${topic.name}`} value={sidebarRenameDraft} maxLength={60} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()} onChange={(event) => setSidebarRenameDraft(event.target.value)} onBlur={() => finishSidebarRename(topic)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } else if (event.key === "Escape") { event.preventDefault(); cancelSidebarRename.current = true; event.currentTarget.blur(); } }} />}
@@ -1202,7 +1204,7 @@ export default function NotebookApp() {
       {sidebarMenu && sidebarMenuTopic && createPortal(<div className="sidebar-topic-menu" role="menu" style={{ top: sidebarMenu.top, left: sidebarMenu.left, transform: sidebarMenu.opensUp ? "translateY(-100%)" : undefined }}><button role="menuitem" onClick={() => startSidebarRename(sidebarMenuTopic)}><Type size={15} /> Rename</button><button className="danger" role="menuitem" onClick={() => { setSidebarMenu(null); void deleteTopic(sidebarMenuTopic); }}><Trash2 size={15} /> Delete</button></div>, document.body)}
       <section className="workspace-main">
         <header className="workspace-header">
-          <div><div className="topic-title-row"><button className="topic-symbol" aria-label="Change topic color" title="Change topic color" onClick={() => setTopicColorDraft(activeTopic.color)} />{topicTitleDraft === null ? <button className="topic-title-button" aria-label="Edit topic name" title="Edit topic name" onClick={() => { cancelTopicTitleEdit.current = false; setTopicTitleDraft(activeTopic.name); }}><h1>{activeTopic.name}</h1></button> : <input className="topic-title-input" autoFocus aria-label="Topic name" value={topicTitleDraft} maxLength={60} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setTopicTitleDraft(event.target.value)} onBlur={commitTopicTitle} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } else if (event.key === "Escape") { event.preventDefault(); cancelTopicTitleEdit.current = true; event.currentTarget.blur(); } }} />}</div></div>
+          <div><div className="topic-title-row">{sidebarCollapsed && <button className="sidebar-restore" aria-label="Show sidebar" title="Show sidebar" onClick={() => setSidebarCollapsed(false)}><PanelLeftOpen size={18} /></button>}<button className="topic-symbol" aria-label="Change topic color" title="Change topic color" onClick={() => setTopicColorDraft(activeTopic.color)} />{topicTitleDraft === null ? <button className="topic-title-button" aria-label="Edit topic name" title="Edit topic name" onClick={() => { cancelTopicTitleEdit.current = false; setTopicTitleDraft(activeTopic.name); }}><h1>{activeTopic.name}</h1></button> : <input className="topic-title-input" autoFocus aria-label="Topic name" value={topicTitleDraft} maxLength={60} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setTopicTitleDraft(event.target.value)} onBlur={commitTopicTitle} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } else if (event.key === "Escape") { event.preventDefault(); cancelTopicTitleEdit.current = true; event.currentTarget.blur(); } }} />}</div></div>
           <div className="header-actions"><button className="icon-button" aria-label="Topic settings" onClick={() => setTopicSettingsOpen(true)}><Settings2 size={19} /></button></div>
         </header>
         {error && <div className="error-banner workspace-error">{error}<button onClick={() => setError("")}><X size={16} /></button></div>}
