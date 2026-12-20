@@ -19,7 +19,7 @@ type TopicDraft = Pick<Topic, "name" | "color">;
 const COLORS = ["#f26b5b", "#4ebc8b", "#5b9cf2", "#b783f4", "#e4a958", "#ec7aa9"];
 const TOPIC_LONG_PRESS_MS = 800;
 const TOPIC_CLICK_GUARD_MS = 200;
-const STICKY_LONG_PRESS_MS = 280;
+const REORDER_LONG_PRESS_MS = 280;
 
 async function request(action: string, payload: Record<string, unknown> = {}) {
   const response = await fetch("/api/notebook", {
@@ -86,6 +86,8 @@ export default function NotebookApp() {
   const [gridEditorClosing, setGridEditorClosing] = useState(false);
   const [draggedStickyId, setDraggedStickyId] = useState<number | null>(null);
   const [stickyDropTarget, setStickyDropTarget] = useState<number | null>(null);
+  const [draggedGridCardId, setDraggedGridCardId] = useState<number | null>(null);
+  const [gridCardDropTarget, setGridCardDropTarget] = useState<number | null>(null);
   const [draggedTopicId, setDraggedTopicId] = useState<number | null>(null);
   const [topicDropTarget, setTopicDropTarget] = useState<number | null>(null);
   const [sidebarMenu, setSidebarMenu] = useState<{ topicId: number; top: number; left: number; opensUp: boolean } | null>(null);
@@ -110,6 +112,8 @@ export default function NotebookApp() {
   const gridEditorAnimations = useRef<Animation[]>([]);
   const stickyElements = useRef(new Map<number, HTMLElement>());
   const stickyPointerDrag = useRef<{ pointerId: number; sourceId: number; targetId: number | null; startX: number; startY: number; active: boolean; timer: ReturnType<typeof setTimeout> | null; element: HTMLElement } | null>(null);
+  const gridCardPointerDrag = useRef<{ pointerId: number; sourceId: number; targetId: number | null; startX: number; startY: number; active: boolean; timer: ReturnType<typeof setTimeout> | null; element: HTMLElement } | null>(null);
+  const suppressGridCardOpenUntil = useRef(0);
   const runningCardAnimations = useRef<Animation[]>([]);
   const writingTransitionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const keepWritingAfterBlur = useRef(false);
@@ -170,6 +174,7 @@ export default function NotebookApp() {
       if (topicTouchMoveBlocker.current) document.removeEventListener("touchmove", topicTouchMoveBlocker.current);
       if (cardTouchMoveBlocker.current) document.removeEventListener("touchmove", cardTouchMoveBlocker.current);
       if (stickyPointerDrag.current?.timer) clearTimeout(stickyPointerDrag.current.timer);
+      if (gridCardPointerDrag.current?.timer) clearTimeout(gridCardPointerDrag.current.timer);
     };
   }, [load]);
 
@@ -759,7 +764,7 @@ export default function NotebookApp() {
     };
     stickyPointerDrag.current = drag;
     if (event.pointerType === "mouse") activate();
-    else drag.timer = setTimeout(activate, STICKY_LONG_PRESS_MS);
+    else drag.timer = setTimeout(activate, REORDER_LONG_PRESS_MS);
   }
 
   function moveStickyPointerDrag(event: PointerEvent<HTMLButtonElement>) {
@@ -833,6 +838,100 @@ export default function NotebookApp() {
       });
     });
     void request("reorderStickies", { topicId: activeTopic.id, stickyIds: reordered.map((sticky) => sticky.id) }).catch(() => setError("The sticky-note order could not be saved."));
+  }
+
+  function beginGridCardPointerDrag(event: PointerEvent<HTMLButtonElement>, cardId: number) {
+    if (gridCardPointerDrag.current) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const element = gridCardElements.current.get(cardId);
+    if (!element) return;
+    const drag = { pointerId: event.pointerId, sourceId: cardId, targetId: null as number | null, startX: event.clientX, startY: event.clientY, active: false, timer: null as ReturnType<typeof setTimeout> | null, element };
+    const activate = () => {
+      if (gridCardPointerDrag.current !== drag) return;
+      drag.active = true;
+      drag.timer = null;
+      setDraggedGridCardId(cardId);
+      element.classList.add("dragging");
+    };
+    gridCardPointerDrag.current = drag;
+    if (event.pointerType === "mouse") activate();
+    else drag.timer = setTimeout(activate, REORDER_LONG_PRESS_MS);
+  }
+
+  function moveGridCardPointerDrag(event: PointerEvent<HTMLButtonElement>) {
+    const drag = gridCardPointerDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    if (!drag.active) {
+      if (Math.hypot(dx, dy) > 9) {
+        if (drag.timer) clearTimeout(drag.timer);
+        gridCardPointerDrag.current = null;
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+      return;
+    }
+    event.preventDefault();
+    drag.element.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(1.025)`;
+    const target = document.elementsFromPoint(event.clientX, event.clientY)
+      .map((element) => element.closest<HTMLElement>(".notecard-grid-card"))
+      .find((element) => element && Number(element.dataset.cardId) !== drag.sourceId);
+    const targetId = Number(target?.dataset.cardId);
+    drag.targetId = Number.isSafeInteger(targetId) && targetId !== drag.sourceId ? targetId : null;
+    setGridCardDropTarget(drag.targetId);
+  }
+
+  function endGridCardPointerDrag(event: PointerEvent<HTMLButtonElement>) {
+    const drag = gridCardPointerDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (drag.timer) clearTimeout(drag.timer);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    gridCardPointerDrag.current = null;
+    drag.element.classList.remove("dragging");
+    drag.element.style.removeProperty("transform");
+    const targetId = drag.targetId;
+    setDraggedGridCardId(null);
+    setGridCardDropTarget(null);
+    if (drag.active) suppressGridCardOpenUntil.current = Date.now() + 250;
+    if (drag.active && targetId !== null) reorderGridCard(drag.sourceId, targetId);
+  }
+
+  function cancelGridCardPointerDrag(event: PointerEvent<HTMLButtonElement>) {
+    const drag = gridCardPointerDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (drag.timer) clearTimeout(drag.timer);
+    gridCardPointerDrag.current = null;
+    drag.element.classList.remove("dragging");
+    drag.element.style.removeProperty("transform");
+    setDraggedGridCardId(null);
+    setGridCardDropTarget(null);
+  }
+
+  function reorderGridCard(sourceId: number, targetId: number) {
+    if (!activeTopic) return;
+    const sourceIndex = topicCards.findIndex((card) => card.id === sourceId);
+    const targetIndex = topicCards.findIndex((card) => card.id === targetId);
+    if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) return;
+    const before = new Map<number, DOMRect>();
+    gridCardElements.current.forEach((element, id) => before.set(id, element.getBoundingClientRect()));
+    const ordered = [...topicCards];
+    const [moved] = ordered.splice(sourceIndex, 1);
+    ordered.splice(targetIndex, 0, moved);
+    const reordered = ordered.map((card, sortOrder) => ({ ...card, sortOrder }));
+    flushSync(() => setData((current) => ({ ...current, cards: current.cards.map((card) => reordered.find((item) => item.id === card.id) ?? card) })));
+    requestAnimationFrame(() => {
+      gridCardElements.current.forEach((element, id) => {
+        const previous = before.get(id);
+        if (!previous) return;
+        const next = element.getBoundingClientRect();
+        const dx = previous.left - next.left;
+        const dy = previous.top - next.top;
+        if (dx || dy) element.animate([{ transform: `translate3d(${dx}px, ${dy}px, 0)` }, { transform: "translate3d(0, 0, 0)" }], { duration: 280, easing: "cubic-bezier(.2,.82,.28,1)" });
+      });
+    });
+    void request("reorderCards", { topicId: activeTopic.id, cardIds: reordered.map((card) => card.id) }).catch(() => setError("The notecard order could not be saved."));
   }
 
   async function createCard() {
@@ -1475,7 +1574,7 @@ export default function NotebookApp() {
             {topicCards.length > 0 && cardView === "deck" && <button className="section-add notecard-add notecard-add-mobile" onClick={createCard} aria-label="Create notecard"><Plus size={18} /></button>}
             {topicCards.length ? (
               cardView === "grid" ? <div className="notecard-grid">
-                {topicCards.map((card, index) => <article ref={(element) => { if (element) gridCardElements.current.set(card.id, element); else gridCardElements.current.delete(card.id); }} key={card.id} role="button" tabIndex={0} className={`notecard-grid-card ${card.title ? "has-title" : "no-title"} ${index === topicCards.length - 1 ? "is-last" : ""} ${gridEditorCardId === card.id ? "is-open" : ""} ${createdCardId === card.id ? "just-created" : ""}`} onClick={(event) => openGridCard(card.id, index, event.currentTarget)} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); openGridCard(card.id, index, event.currentTarget); } }} onAnimationEnd={(event) => { if (event.target === event.currentTarget && createdCardId === card.id) setCreatedCardId(null); }} aria-label={`Open notecard ${card.title || index + 1}`}>{card.title && <strong>{card.title}</strong>}<p ref={(element) => { if (element) syncGridCardScrollbar(element); }} onScroll={(event) => syncGridCardScrollbar(event.currentTarget)}>{card.content}</p><span className="grid-card-scrollbar" aria-hidden="true"><span /></span>{index === topicCards.length - 1 && <button className="notecard-grid-inline-add" onClick={(event) => { event.stopPropagation(); void createCard(); }} aria-label="Create notecard"><Plus size={18} /></button>}</article>)}
+                {topicCards.map((card, index) => <article ref={(element) => { if (element) gridCardElements.current.set(card.id, element); else gridCardElements.current.delete(card.id); }} data-card-id={card.id} key={card.id} role="button" tabIndex={0} className={`notecard-grid-card ${card.title ? "has-title" : "no-title"} ${index === topicCards.length - 1 ? "is-last" : ""} ${draggedGridCardId === card.id ? "dragging" : ""} ${gridCardDropTarget === card.id ? "drag-over" : ""} ${gridEditorCardId === card.id ? "is-open" : ""} ${createdCardId === card.id ? "just-created" : ""}`} onClick={(event) => { if (Date.now() >= suppressGridCardOpenUntil.current) openGridCard(card.id, index, event.currentTarget); }} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); openGridCard(card.id, index, event.currentTarget); } }} onAnimationEnd={(event) => { if (event.target === event.currentTarget && createdCardId === card.id) setCreatedCardId(null); }} aria-label={`Open notecard ${card.title || index + 1}`}><button className="notecard-grid-drag-zone" aria-label="Rearrange notecard" onClick={(event) => event.stopPropagation()} onPointerDown={(event) => beginGridCardPointerDrag(event, card.id)} onPointerMove={moveGridCardPointerDrag} onPointerUp={endGridCardPointerDrag} onPointerCancel={cancelGridCardPointerDrag} />{card.title && <strong>{card.title}</strong>}<p ref={(element) => { if (element) syncGridCardScrollbar(element); }} onScroll={(event) => syncGridCardScrollbar(event.currentTarget)}>{card.content}</p><span className="grid-card-scrollbar" aria-hidden="true"><span /></span>{index === topicCards.length - 1 && <button className="notecard-grid-inline-add" onClick={(event) => { event.stopPropagation(); void createCard(); }} aria-label="Create notecard"><Plus size={18} /></button>}</article>)}
               </div> : <div className={`deck-wrap ${writingMode ? "is-writing" : ""}`}>
                 <div className={`card-deck ${swipeOut ? "is-swiping" : ""} ${dragging ? "is-dragging" : ""} ${writingMode ? "is-writing" : ""}`} style={{ "--swipe-duration": `${swipeDuration}ms` } as CSSProperties}>
                   {visibleCards.map((card, depth) => (

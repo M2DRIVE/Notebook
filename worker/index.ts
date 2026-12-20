@@ -179,6 +179,23 @@ export default {
         return json({ ok: true });
       }
 
+      if (action === "reorderCards") {
+        const topicId = numberId(body.topicId);
+        const cardIds = Array.isArray(body.cardIds) ? body.cardIds.map(numberId) : [];
+        const owned = await env.DB.prepare(
+          "SELECT id FROM note_cards WHERE topic_id = ? AND user_id = ? ORDER BY id",
+        ).bind(topicId, ownerId).all<{ id: number }>();
+        const ownedIds = owned.results.map((row) => row.id);
+        const requested = [...cardIds].sort((a, b) => a - b);
+        if (ownedIds.length !== requested.length || ownedIds.some((id, index) => id !== requested[index])) {
+          return json({ error: "Invalid notecard order" }, 400);
+        }
+        await env.DB.batch(cardIds.map((id, index) => env.DB.prepare(
+          "UPDATE note_cards SET sort_order = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND topic_id = ? AND user_id = ?",
+        ).bind(index, id, topicId, ownerId)));
+        return json({ ok: true });
+      }
+
       if (action === "importBackup") {
         const backup = validateBackup(body.backup);
         await replaceNotebook(env.DB, ownerId, backup);
