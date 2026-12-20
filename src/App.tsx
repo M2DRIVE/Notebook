@@ -720,24 +720,37 @@ export default function NotebookApp() {
     const outgoingBody = outgoing.querySelector<HTMLElement>(".card-body-scroll");
     const needsSwipeClone = Boolean(outgoingBody && outgoingBody.scrollHeight > outgoingBody.clientHeight + 1);
     let outgoingClone: HTMLElement | null = null;
+    let outgoingClip: HTMLElement | null = null;
     let outgoingVisual = outgoing;
     if (needsSwipeClone) {
       const deckRect = outgoing.parentElement?.getBoundingClientRect();
       const outgoingRect = outgoing.getBoundingClientRect();
+      const workspaceRect = outgoing.closest<HTMLElement>(".workspace-main")?.getBoundingClientRect();
+      const clipLeft = workspaceRect?.left ?? 0;
+      outgoingClip = document.createElement("div");
+      outgoingClip.setAttribute("aria-hidden", "true");
+      outgoingClip.style.position = "fixed";
+      outgoingClip.style.inset = "0";
+      outgoingClip.style.overflow = "hidden";
+      outgoingClip.style.clipPath = `inset(0 0 0 ${clipLeft}px)`;
+      outgoingClip.style.setProperty("-webkit-clip-path", `inset(0 0 0 ${clipLeft}px)`);
+      outgoingClip.style.pointerEvents = "none";
+      outgoingClip.style.zIndex = "100";
+      outgoingClip.style.contain = "paint";
       outgoingClone = outgoing.cloneNode(true) as HTMLElement;
       outgoingClone.setAttribute("aria-hidden", "true");
       outgoingClone.style.pointerEvents = "none";
       outgoingClone.style.transition = "none";
       outgoingClone.style.transform = outgoingStyle.transform;
       outgoingClone.style.opacity = outgoingStyle.opacity;
-      outgoingClone.style.position = "fixed";
+      outgoingClone.style.position = "absolute";
       outgoingClone.style.inset = "auto";
       outgoingClone.style.top = `${deckRect?.top ?? outgoingRect.top}px`;
       outgoingClone.style.left = `${deckRect?.left ?? outgoingRect.left}px`;
       outgoingClone.style.width = `${deckRect?.width ?? outgoingRect.width}px`;
       outgoingClone.style.height = `${deckRect?.height ?? outgoingRect.height}px`;
       outgoingClone.style.margin = "0";
-      outgoingClone.style.zIndex = "100";
+      outgoingClone.style.zIndex = "1";
       const sourceFields = outgoing.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea");
       const clonedFields = outgoingClone.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea");
       sourceFields.forEach((field, index) => {
@@ -752,7 +765,8 @@ export default function NotebookApp() {
         }
         clone.replaceWith(snapshot);
       });
-      document.body.appendChild(outgoingClone);
+      outgoingClip.appendChild(outgoingClone);
+      document.body.appendChild(outgoingClip);
       const sourceScrollers = outgoing.querySelectorAll<HTMLElement>(".card-body-scroll");
       const clonedScrollers = outgoingClone.querySelectorAll<HTMLElement>(".card-body-scroll");
       sourceScrollers.forEach((scroller, index) => {
@@ -802,6 +816,7 @@ export default function NotebookApp() {
     setSwipeOut(direction);
     void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
       if (runningCardAnimations.current !== animations) {
+        outgoingClip?.remove();
         outgoingClone?.remove();
         outgoing.style.removeProperty("opacity");
         outgoing.style.removeProperty("transition");
@@ -832,6 +847,7 @@ export default function NotebookApp() {
         setDragX(0);
         setSwipeDuration(280);
       });
+      outgoingClip?.remove();
       outgoingClone?.remove();
       incoming.style.removeProperty("transform");
       incoming.style.removeProperty("opacity");

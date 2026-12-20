@@ -104,7 +104,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .sidebar-rename-input:focus, .sidebar-rename-input:focus-visible { outline: 0; border: 0; box-shadow: none; }
 .sidebar-new { width: 100%; height: 43px; margin: 5px 0 0; display: grid; place-items: center; border: 1px dashed var(--line); border-radius: 11px; background: transparent; color: #858c97; cursor: pointer; }
 .sidebar-new:hover { border-color: rgba(255,255,255,.2); color: white; }
-.workspace-main { min-width: 0; padding: 0 clamp(24px, 4vw, 62px) 60px; }
+.workspace-main { min-width: 0; overflow-x: clip; padding: 0 clamp(24px, 4vw, 62px) 60px; }
 .workspace-header { min-height: 104px; display: flex; align-items: center; justify-content: space-between; gap: 24px; border-bottom: 1px solid var(--line); }
 .workspace-header > div:first-child { align-self: stretch; }
 .topic-title-row { height: 100%; display: flex; align-items: center; gap: 14px; }
