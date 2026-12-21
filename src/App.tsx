@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Check, GripHorizontal, Layers3, LayoutGrid, MoreHorizontal, PanelLeftClose,
+  Check, GripHorizontal, Layers3, LayoutGrid, LogOut, MoreHorizontal, PanelLeftClose,
   PanelLeftOpen, Palette, Plus, Settings2, StickyNote, Trash2, Type, X,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -1630,7 +1630,7 @@ export default function NotebookApp() {
         <span className="home-scroll-indicator" aria-hidden="true" />
         {editingTopic && <TopicDialog topic={editingTopic} onChange={setEditingTopic} onSave={saveTopic} onDelete={deleteTopic} onClose={() => setEditingTopic(null)} />}
         {creatingTopic && <CreateTopicDialog draft={creatingTopic} pending={creatingTopicPending} onChange={setCreatingTopic} onCreate={confirmCreateTopic} onClose={() => { if (!creatingTopicPending) setCreatingTopic(null); }} />}
-        {settingsOpen && <SettingsPlaceholder onClose={() => setSettingsOpen(false)} />}
+        {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
         {deleteTarget && <DeleteConfirmationDialog target={deleteTarget} pending={deletePending} onConfirm={confirmDelete} onClose={() => { if (!deletePending) setDeleteTarget(null); }} />}
       </main>
     );
@@ -1758,12 +1758,17 @@ function CreateTopicDialog({ draft, pending, onChange, onCreate, onClose }: { dr
   );
 }
 
-function SettingsPlaceholder({ onClose }: { onClose: () => void }) {
+function SettingsDialog({ onClose }: { onClose: () => void }) {
+  function signOut() {
+    const returnTo = `${window.location.origin}/`;
+    window.location.assign(`/cdn-cgi/access/logout?returnTo=${encodeURIComponent(returnTo)}`);
+  }
+
   return (
     <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}>
       <section className="topic-dialog settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-dialog-title">
         <div className="settings-dialog-header"><div><span>Notebook</span><h2 id="settings-dialog-title">Settings</h2></div><button autoFocus className="icon-button" onClick={onClose} onKeyDown={(event) => { if (event.key === "Escape") onClose(); }} aria-label="Close settings"><X size={19} /></button></div>
-        <div className="settings-placeholder"><SharpGearIcon size={25} /><strong>Settings are coming later</strong><p>This space is ready for future Notebook preferences.</p></div>
+        <button className="settings-sign-out" onClick={signOut}><LogOut size={18} /> Sign out</button>
       </section>
     </div>
   );
