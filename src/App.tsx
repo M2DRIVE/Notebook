@@ -15,6 +15,7 @@ type Sticky = { id: number; topicId: number; content: string; sortOrder: number 
 type NoteCard = { id: number; topicId: number; title: string; content: string; sortOrder: number };
 type NotebookData = { topics: Topic[]; stickies: Sticky[]; cards: NoteCard[] };
 type TopicDraft = Pick<Topic, "name" | "color">;
+type DeleteTarget = { kind: "topic"; topic: Topic } | { kind: "sticky"; id: number } | { kind: "card"; id: number };
 
 const COLORS = ["#f26b5b", "#4ebc8b", "#5b9cf2", "#b783f4", "#e4a958", "#ec7aa9"];
 const TOPIC_LONG_PRESS_MS = 800;
@@ -95,6 +96,8 @@ export default function NotebookApp() {
   const [topicTitleDraft, setTopicTitleDraft] = useState<string | null>(null);
   const [creatingTopic, setCreatingTopic] = useState<TopicDraft | null>(null);
   const [creatingTopicPending, setCreatingTopicPending] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [deletePending, setDeletePending] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [cardIndex, setCardIndex] = useState(0);
@@ -741,25 +744,32 @@ export default function NotebookApp() {
     }, 200);
   }
 
-  async function deleteTopic(topic: Topic) {
-    if (!window.confirm(`Delete “${topic.name}” and every note inside it?`)) return;
+  async function removeTopic(topic: Topic) {
     const deletedIndex = data.topics.findIndex((item) => item.id === topic.id);
     const adjacentTopicId = deletedIndex > 0
       ? data.topics[deletedIndex - 1]?.id ?? null
       : data.topics[deletedIndex + 1]?.id ?? null;
-    try {
-      await request("deleteTopic", { id: topic.id });
-      setData((current) => ({
-        topics: current.topics.filter((item) => item.id !== topic.id),
-        stickies: current.stickies.filter((item) => item.topicId !== topic.id),
-        cards: current.cards.filter((item) => item.topicId !== topic.id),
-      }));
-      setEditingTopic(null);
-      if (activeTopicId === topic.id) {
-        setActiveTopicId(adjacentTopicId);
-        setCardIndex(0);
-      }
-    } catch { setError("The topic could not be deleted."); }
+    await request("deleteTopic", { id: topic.id });
+    setData((current) => ({
+      topics: current.topics.filter((item) => item.id !== topic.id),
+      stickies: current.stickies.filter((item) => item.topicId !== topic.id),
+      cards: current.cards.filter((item) => item.topicId !== topic.id),
+    }));
+    setEditingTopic(null);
+    if (activeTopicId === topic.id) {
+      setActiveTopicId(adjacentTopicId);
+      setCardIndex(0);
+    }
+  }
+
+  function deleteTopic(topic: Topic) {
+    const hasContent = data.stickies.some((note) => note.topicId === topic.id && Boolean(note.content.trim()))
+      || data.cards.some((card) => card.topicId === topic.id && Boolean(card.title.trim() || card.content.trim()));
+    if (!hasContent) {
+      void removeTopic(topic).catch(() => setError("The topic could not be deleted."));
+      return;
+    }
+    setDeleteTarget({ kind: "topic", topic });
   }
 
   async function createSticky() {
@@ -775,12 +785,15 @@ export default function NotebookApp() {
     queueSave(`sticky-${id}`, "updateSticky", { id, content });
   }
 
-  async function deleteSticky(id: number) {
-    if (!window.confirm("Delete this sticky note?")) return;
-    try {
-      await request("deleteSticky", { id });
-      setData((current) => ({ ...current, stickies: current.stickies.filter((note) => note.id !== id) }));
-    } catch { setError("The sticky note could not be deleted."); }
+  function deleteSticky(id: number) {
+    const sticky = data.stickies.find((note) => note.id === id);
+    if (sticky && !sticky.content.trim()) {
+      void request("deleteSticky", { id })
+        .then(() => setData((current) => ({ ...current, stickies: current.stickies.filter((note) => note.id !== id) })))
+        .catch(() => setError("The sticky note could not be deleted."));
+      return;
+    }
+    setDeleteTarget({ kind: "sticky", id });
   }
 
   function beginStickyPointerDrag(event: PointerEvent<HTMLButtonElement>, stickyId: number) {
@@ -1005,12 +1018,37 @@ export default function NotebookApp() {
     queueSave(`card-${id}`, "updateCard", { id, ...updates });
   }
 
-  async function deleteCard(id: number) {
-    if (!window.confirm("Delete this notecard?")) return;
+  function deleteCard(id: number) {
+    const card = data.cards.find((item) => item.id === id);
+    if (card && !card.title.trim() && !card.content.trim()) {
+      void request("deleteCard", { id })
+        .then(() => setData((current) => ({ ...current, cards: current.cards.filter((item) => item.id !== id) })))
+        .catch(() => setError("The notecard could not be deleted."));
+      return;
+    }
+    setDeleteTarget({ kind: "card", id });
+  }
+
+  async function confirmDelete() {
+    if (!deleteTarget || deletePending) return;
+    const target = deleteTarget;
+    setDeletePending(true);
     try {
-      await request("deleteCard", { id });
-      setData((current) => ({ ...current, cards: current.cards.filter((card) => card.id !== id) }));
-    } catch { setError("The notecard could not be deleted."); }
+      if (target.kind === "topic") {
+        await removeTopic(target.topic);
+      } else if (target.kind === "sticky") {
+        await request("deleteSticky", { id: target.id });
+        setData((current) => ({ ...current, stickies: current.stickies.filter((note) => note.id !== target.id) }));
+      } else {
+        await request("deleteCard", { id: target.id });
+        setData((current) => ({ ...current, cards: current.cards.filter((card) => card.id !== target.id) }));
+      }
+      setDeleteTarget(null);
+    } catch {
+      setError(target.kind === "topic" ? "The topic could not be deleted." : target.kind === "sticky" ? "The sticky note could not be deleted." : "The notecard could not be deleted.");
+    } finally {
+      setDeletePending(false);
+    }
   }
 
   function changeCard(direction: -1 | 1, fromDrag = false, duration = 280) {
@@ -1579,6 +1617,7 @@ export default function NotebookApp() {
         {editingTopic && <TopicDialog topic={editingTopic} onChange={setEditingTopic} onSave={saveTopic} onDelete={deleteTopic} onClose={() => setEditingTopic(null)} />}
         {creatingTopic && <CreateTopicDialog draft={creatingTopic} pending={creatingTopicPending} onChange={setCreatingTopic} onCreate={confirmCreateTopic} onClose={() => { if (!creatingTopicPending) setCreatingTopic(null); }} />}
         {settingsOpen && <SettingsPlaceholder onClose={() => setSettingsOpen(false)} />}
+        {deleteTarget && <DeleteConfirmationDialog target={deleteTarget} pending={deletePending} onConfirm={confirmDelete} onClose={() => { if (!deletePending) setDeleteTarget(null); }} />}
       </main>
     );
   }
@@ -1670,8 +1709,25 @@ export default function NotebookApp() {
       {topicSettingsOpen && <TopicSettingsPlaceholder cardView={cardView} contentMode={activeTopic.contentMode} hasStickyContent={topicStickies.some((sticky) => Boolean(sticky.content.trim()))} hasCardContent={topicCards.some((card) => Boolean(card.title.trim() || card.content.trim()))} onCardViewChange={changeCardView} onContentModeChange={changeTopicContentMode} onClose={() => setTopicSettingsOpen(false)} />}
       {topicColorDraft !== null && <TopicColorDialog color={topicColorDraft} onChange={setTopicColorDraft} onSave={commitTopicColor} onClose={() => setTopicColorDraft(null)} />}
       {creatingTopic && <CreateTopicDialog draft={creatingTopic} pending={creatingTopicPending} onChange={setCreatingTopic} onCreate={confirmCreateTopic} onClose={() => { if (!creatingTopicPending) setCreatingTopic(null); }} />}
+      {deleteTarget && <DeleteConfirmationDialog target={deleteTarget} pending={deletePending} onConfirm={confirmDelete} onClose={() => { if (!deletePending) setDeleteTarget(null); }} />}
     </main>
     </>
+  );
+}
+
+function DeleteConfirmationDialog({ target, pending, onConfirm, onClose }: { target: DeleteTarget; pending: boolean; onConfirm: () => void; onClose: () => void }) {
+  const content = target.kind === "topic"
+    ? { ariaLabel: `Delete ${target.topic.name}`, title: "Delete this topic?" }
+    : target.kind === "sticky"
+      ? { ariaLabel: "Delete sticky note", title: "Delete this sticky note?" }
+      : { ariaLabel: "Delete notecard", title: "Delete this notecard?" };
+  return (
+    <div className="dialog-backdrop delete-confirmation-backdrop" role="presentation" onMouseDown={(event) => { if (!pending && event.currentTarget === event.target) onClose(); }}>
+      <section className="topic-dialog delete-confirmation-dialog" role="alertdialog" aria-modal="true" aria-label={content.ariaLabel} onKeyDown={(event) => { if (!pending && event.key === "Escape") onClose(); }}>
+        <div className="delete-confirmation-copy"><span className="delete-confirmation-icon"><Trash2 size={19} /></span><h2>{content.title}</h2></div>
+        <div className="dialog-actions delete-confirmation-actions"><button autoFocus className="quiet-button" disabled={pending} onClick={onClose}>Cancel</button><button className="confirm-delete-button" disabled={pending} onClick={onConfirm}>{pending ? "Deleting…" : "Delete"}</button></div>
+      </section>
+    </div>
   );
 }
 
