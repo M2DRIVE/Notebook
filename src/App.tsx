@@ -2,7 +2,7 @@
 
 import {
   Check, GripHorizontal, Layers3, LayoutGrid, MoreHorizontal, PanelLeftClose,
-  PanelLeftOpen, Plus, Settings2, StickyNote, Trash2, Type, X,
+  PanelLeftOpen, Palette, Plus, Settings2, StickyNote, Trash2, Type, X,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
@@ -93,6 +93,7 @@ export default function NotebookApp() {
   const [editingTopic, setEditingTopic] = useState<Topic | null>(null);
   const [topicSettingsOpen, setTopicSettingsOpen] = useState(false);
   const [topicColorDraft, setTopicColorDraft] = useState<string | null>(null);
+  const [topicColorTargetId, setTopicColorTargetId] = useState<number | null>(null);
   const [topicTitleDraft, setTopicTitleDraft] = useState<string | null>(null);
   const [creatingTopic, setCreatingTopic] = useState<TopicDraft | null>(null);
   const [creatingTopicPending, setCreatingTopicPending] = useState(false);
@@ -384,11 +385,24 @@ export default function NotebookApp() {
   }
 
   function commitTopicColor() {
-    if (!activeTopic || topicColorDraft === null) return;
+    const topic = data.topics.find((item) => item.id === topicColorTargetId);
+    if (!topic || topicColorDraft === null) return;
     const color = topicColorDraft;
     setTopicColorDraft(null);
-    if (color === activeTopic.color) return;
-    void updateTopicAppearance({ ...activeTopic, color });
+    setTopicColorTargetId(null);
+    if (color === topic.color) return;
+    void updateTopicAppearance({ ...topic, color });
+  }
+
+  function openTopicColor(topic: Topic) {
+    setSidebarMenu(null);
+    setTopicColorTargetId(topic.id);
+    setTopicColorDraft(topic.color);
+  }
+
+  function closeTopicColor() {
+    setTopicColorDraft(null);
+    setTopicColorTargetId(null);
   }
 
   function startSidebarRename(topic: Topic) {
@@ -453,7 +467,7 @@ export default function NotebookApp() {
     }
     const rect = event.currentTarget.getBoundingClientRect();
     const menuWidth = 132;
-    const menuHeight = 80;
+    const menuHeight = 114;
     const opensUp = rect.bottom + menuHeight + 10 > window.innerHeight;
     setSidebarMenu({
       topicId,
@@ -1660,10 +1674,10 @@ export default function NotebookApp() {
         </div>)}</nav>
         <button className="sidebar-new" onClick={createTopic} aria-label="Create topic"><Plus size={18} /></button>
       </aside>
-      {sidebarMenu && sidebarMenuTopic && createPortal(<div className="sidebar-topic-menu" role="menu" style={{ top: sidebarMenu.top, left: sidebarMenu.left, transform: sidebarMenu.opensUp ? "translateY(-100%)" : undefined }}><button role="menuitem" onClick={() => startSidebarRename(sidebarMenuTopic)}><Type size={15} /> Rename</button><button className="danger" role="menuitem" onClick={() => { setSidebarMenu(null); void deleteTopic(sidebarMenuTopic); }}><Trash2 size={15} /> Delete</button></div>, document.body)}
+      {sidebarMenu && sidebarMenuTopic && createPortal(<div className="sidebar-topic-menu" role="menu" style={{ top: sidebarMenu.top, left: sidebarMenu.left, transform: sidebarMenu.opensUp ? "translateY(-100%)" : undefined }}><button role="menuitem" onClick={() => startSidebarRename(sidebarMenuTopic)}><Type size={15} /> Rename</button><button role="menuitem" onClick={() => openTopicColor(sidebarMenuTopic)}><Palette size={15} /> Color</button><button className="danger" role="menuitem" onClick={() => { setSidebarMenu(null); void deleteTopic(sidebarMenuTopic); }}><Trash2 size={15} /> Delete</button></div>, document.body)}
       <section className="workspace-main">
         <header className="workspace-header">
-          <div><div className="topic-title-row"><span className="sidebar-toggle-space" aria-hidden="true" /><button className="topic-symbol" aria-label="Change topic color" title="Change topic color" onClick={() => setTopicColorDraft(activeTopic.color)} /><div className="topic-title-editor"><button className={`topic-title-button ${topicTitleDraft !== null ? "is-editing" : ""}`} aria-label="Edit topic name" title="Edit topic name" onClick={() => { cancelTopicTitleEdit.current = false; setTopicTitleDraft(activeTopic.name); }}><h1>{activeTopic.name}</h1></button>{topicTitleDraft !== null && <input className="topic-title-input" autoFocus aria-label="Topic name" value={topicTitleDraft} maxLength={60} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setTopicTitleDraft(event.target.value)} onBlur={commitTopicTitle} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } else if (event.key === "Escape") { event.preventDefault(); cancelTopicTitleEdit.current = true; event.currentTarget.blur(); } }} />}</div></div></div>
+          <div><div className="topic-title-row"><span className="sidebar-toggle-space" aria-hidden="true" /><button className="topic-symbol" aria-label="Change topic color" title="Change topic color" onClick={() => openTopicColor(activeTopic)} /><div className="topic-title-editor"><button className={`topic-title-button ${topicTitleDraft !== null ? "is-editing" : ""}`} aria-label="Edit topic name" title="Edit topic name" onClick={() => { cancelTopicTitleEdit.current = false; setTopicTitleDraft(activeTopic.name); }}><h1>{activeTopic.name}</h1></button>{topicTitleDraft !== null && <input className="topic-title-input" autoFocus aria-label="Topic name" value={topicTitleDraft} maxLength={60} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setTopicTitleDraft(event.target.value)} onBlur={commitTopicTitle} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } else if (event.key === "Escape") { event.preventDefault(); cancelTopicTitleEdit.current = true; event.currentTarget.blur(); } }} />}</div></div></div>
           <div className="header-actions"><button className="icon-button" aria-label="Topic settings" onClick={() => setTopicSettingsOpen(true)}><Settings2 size={19} /></button></div>
         </header>
         {error && <div className="error-banner workspace-error">{error}<button onClick={() => setError("")}><X size={16} /></button></div>}
@@ -1707,7 +1721,7 @@ export default function NotebookApp() {
       </div>}
       {editingTopic && <TopicDialog topic={editingTopic} onChange={setEditingTopic} onSave={saveTopic} onDelete={deleteTopic} onClose={() => setEditingTopic(null)} />}
       {topicSettingsOpen && <TopicSettingsPlaceholder cardView={cardView} contentMode={activeTopic.contentMode} hasStickyContent={topicStickies.some((sticky) => Boolean(sticky.content.trim()))} hasCardContent={topicCards.some((card) => Boolean(card.title.trim() || card.content.trim()))} onCardViewChange={changeCardView} onContentModeChange={changeTopicContentMode} onClose={() => setTopicSettingsOpen(false)} />}
-      {topicColorDraft !== null && <TopicColorDialog color={topicColorDraft} onChange={setTopicColorDraft} onSave={commitTopicColor} onClose={() => setTopicColorDraft(null)} />}
+      {topicColorDraft !== null && <TopicColorDialog color={topicColorDraft} onChange={setTopicColorDraft} onSave={commitTopicColor} onClose={closeTopicColor} />}
       {creatingTopic && <CreateTopicDialog draft={creatingTopic} pending={creatingTopicPending} onChange={setCreatingTopic} onCreate={confirmCreateTopic} onClose={() => { if (!creatingTopicPending) setCreatingTopic(null); }} />}
       {deleteTarget && <DeleteConfirmationDialog target={deleteTarget} pending={deletePending} onConfirm={confirmDelete} onClose={() => { if (!deletePending) setDeleteTarget(null); }} />}
     </main>
@@ -1771,7 +1785,7 @@ function TopicColorDialog({ color, onChange, onSave, onClose }: { color: string;
   return (
     <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) onClose(); }}>
       <section className="topic-dialog color-dialog" role="dialog" aria-modal="true" aria-labelledby="color-dialog-title">
-        <div className="color-dialog-header"><div><span>Topic</span><h2 id="color-dialog-title">Color</h2></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={19} /></button></div>
+        <div className="color-dialog-header"><h2 id="color-dialog-title">Color</h2><button className="icon-button" onClick={onClose} aria-label="Close"><X size={19} /></button></div>
         <fieldset className="color-field color-dialog-options"><legend className="sr-only">Color</legend><div>{COLORS.map((option) => <button autoFocus={option === color} key={option} className={color === option ? "active" : ""} style={{ background: option }} onClick={() => onChange(option)} aria-label={`Use ${option}`}>{color === option && <Check size={18} strokeWidth={3} />}</button>)}</div></fieldset>
         <div className="dialog-actions color-dialog-actions"><button className="quiet-button" onClick={onClose}>Cancel</button><button className="primary-button" onClick={onSave}>Save color</button></div>
       </section>
