@@ -227,7 +227,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .notecard-grid-drag-zone:active { cursor: grabbing; }
 .notecard-grid-card.is-open { opacity: 0; pointer-events: none; }
 .notecard-grid-card strong { margin-bottom: 8px; overflow: hidden; color: #f0efe9; font-size: 1.05rem; text-overflow: ellipsis; white-space: nowrap; }
-.notecard-grid-card p { display: block; flex: 1; min-height: 0; margin: 0 -28px 0 0; padding-right: 28px; overflow-x: hidden; overflow-y: auto; touch-action: pan-y; background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 27px, rgba(137,157,179,.15) 27px, rgba(137,157,179,.15) 28px); background-position: left top; background-size: calc(100% - 28px) 28px; background-repeat: repeat-y; background-attachment: local; color: #c5c5c0; font-size: .92rem; line-height: 28px; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: none; }
+.notecard-grid-card p { display: block; flex: 1; min-height: 0; margin: 0 -28px 0 0; padding-right: 28px; overflow-x: hidden; overflow-y: auto; touch-action: pan-y; background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 27px, rgba(137,157,179,.15) 27px, rgba(137,157,179,.15) 28px); background-position: left top; background-size: calc(100% - 28px) 28px; background-repeat: repeat-y; background-attachment: local; color: #c5c5c0; font-family: inherit; font-size: .92rem; font-weight: 400; line-height: 28px; letter-spacing: normal; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: none; }
 .notecard-grid-card.is-last p { margin-bottom: 44px; }
 .notecard-grid-card p::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .grid-card-scrollbar { position: absolute !important; z-index: 3 !important; top: var(--grid-scroll-top, 48px); right: 10px; width: 6px; height: var(--grid-scroll-height, 0); overflow: hidden; border-radius: 99px; opacity: 0; pointer-events: none; }
@@ -238,9 +238,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .notecard-grid-inline-add:hover { border-color: rgba(255,255,255,.18); background: rgba(255,255,255,.07); color: white; }
 @keyframes new-notecard-grid-arrive { from { transform: translateY(12px) scale(.96); opacity: .25; } to { transform: translateY(0) scale(1); opacity: 1; } }
 .grid-writing-layer { position: fixed; z-index: 40; inset: 0; display: grid; place-items: center; padding: 40px; background: rgba(2,3,5,.68); }
-.grid-writing-card { position: relative; width: min(860px, calc(100vw - 80px)); height: min(640px, calc(100dvh - 80px)); display: flex; flex-direction: column; overflow: hidden; border: 1px solid rgba(255,255,255,.15); border-radius: 11px; background: #1b1d21; box-shadow: 0 28px 80px rgba(0,0,0,.5); transform-origin: top left; will-change: transform; }
-.grid-writing-card .card-toolbar { justify-content: space-between; }
+.grid-writing-card { position: relative; width: min(860px, calc(100vw - 80px)); height: min(640px, calc(100dvh - 80px)); display: flex; flex-direction: column; overflow: hidden; border: 1px solid rgba(255,255,255,.15); border-radius: 11px; background: #1b1d21; box-shadow: 0 28px 80px rgba(0,0,0,.5); transform-origin: top left; will-change: transform, clip-path; }
+.grid-writing-card .card-toolbar { height: 46px; justify-content: space-between; }
+.grid-writing-card.is-closing .card-toolbar { opacity: 0; }
+.grid-writing-card .card-title { height: 28px; margin-top: 2px; margin-bottom: 8px; color: #f0efe9; font-size: 1.05rem; font-weight: 700; line-height: 28px; letter-spacing: normal; }
 .grid-writing-card .card-body-scroll { margin-bottom: 40px; }
+.grid-writing-card .card-body { background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 27px, rgba(137,157,179,.15) 27px, rgba(137,157,179,.15) 28px); background-size: calc(100% - 80px) 28px; color: #c5c5c0; font-family: inherit; font-size: .92rem; font-weight: 400; line-height: 28px; letter-spacing: normal; }
 
 /* Sticky notes */
 .sticky-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 220px)); justify-content: center; gap: 13px; align-content: start; }
@@ -360,6 +363,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .grid-writing-layer { padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom)); }
   .grid-writing-card { width: 100%; height: 100%; }
   .grid-writing-card .card-body-scroll { margin-bottom: 32px; }
+  .grid-writing-card .card-title { margin-right: 48px; margin-left: 48px; }
+  .grid-writing-card .card-body { background-size: calc(100% - 68px) 28px; }
   .note-card { touch-action: pan-y; border-radius: 17px; }
   .note-card.depth-1 { transform: translate3d(15px, 14px, 0) scale(.96) rotate(1deg); opacity: .66; }
   .note-card.depth-2 { transform: translate3d(26px, 27px, 0) scale(.92) rotate(2deg); }

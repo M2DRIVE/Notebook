@@ -273,10 +273,19 @@ export default function NotebookApp() {
     const dy = origin.top - destination.top;
     const scaleX = origin.width / destination.width;
     const scaleY = origin.height / destination.height;
-    const animations = [editor.animate([
-      { transform: `translate3d(${dx}px, ${dy}px, 0) scale(${scaleX}, ${scaleY})`, borderRadius: "15px" },
-      { transform: "translate3d(0, 0, 0) scale(1)", borderRadius: "11px" },
-    ], { duration: 300, easing: "cubic-bezier(.2,.82,.28,1)", fill: "both" })];
+    const mobile = window.matchMedia("(max-width: 760px)").matches;
+    const clipRight = Math.max(0, destination.width - origin.width);
+    const clipBottom = Math.max(0, destination.height - origin.height);
+    const editorAnimation = mobile
+      ? editor.animate([
+        { transform: `translate3d(${dx}px, ${dy}px, 0)`, clipPath: `inset(0 ${clipRight}px ${clipBottom}px 0 round 15px)` },
+        { transform: "translate3d(0, 0, 0)", clipPath: "inset(0 0 0 0 round 11px)" },
+      ], { duration: 280, easing: "cubic-bezier(.2,.82,.28,1)", fill: "both" })
+      : editor.animate([
+        { transform: `translate3d(${dx}px, ${dy}px, 0) scale(${scaleX}, ${scaleY})`, borderRadius: "15px" },
+        { transform: "translate3d(0, 0, 0) scale(1)", borderRadius: "11px" },
+      ], { duration: 300, easing: "cubic-bezier(.2,.82,.28,1)", fill: "both" });
+    const animations = [editorAnimation];
     if (layer) animations.push(layer.animate([{ backgroundColor: "rgba(2,3,5,0)" }, { backgroundColor: "rgba(2,3,5,.68)" }], { duration: 220, easing: "ease-out", fill: "both" }));
     gridEditorAnimations.current = animations;
     void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
@@ -1477,11 +1486,49 @@ export default function NotebookApp() {
     const dy = target.top - destination.top;
     const scaleX = target.width / destination.width;
     const scaleY = target.height / destination.height;
-    const animations = [editor.animate([
-      { transform: "translate3d(0, 0, 0) scale(1)", borderRadius: "11px" },
-      { transform: `translate3d(${dx}px, ${dy}px, 0) scale(${scaleX}, ${scaleY})`, borderRadius: "15px" },
-    ], { duration: 260, easing: "cubic-bezier(.4,0,.3,1)", fill: "both" })];
-    if (layer) animations.push(layer.animate([{ backgroundColor: "rgba(2,3,5,.68)" }, { backgroundColor: "rgba(2,3,5,0)" }], { duration: 210, easing: "ease-in", fill: "both" }));
+    const mobile = window.matchMedia("(max-width: 760px)").matches;
+    const clipRight = Math.max(0, destination.width - target.width);
+    const clipBottom = Math.max(0, destination.height - target.height);
+    if (mobile) source.style.opacity = "1";
+    if (mobile && layer) layer.style.backgroundColor = "transparent";
+    const editorAnimation = mobile
+      ? editor.animate([
+        { transform: "translate3d(0, 0, 0)", clipPath: "inset(0 0 0 0 round 11px)", opacity: 1, offset: 0 },
+        { transform: `translate3d(${dx}px, ${dy}px, 0)`, clipPath: `inset(0 ${clipRight}px ${clipBottom}px 0 round 15px)`, opacity: 1, offset: .86 },
+        { transform: `translate3d(${dx}px, ${dy}px, 0)`, clipPath: `inset(0 ${clipRight}px ${clipBottom}px 0 round 15px)`, opacity: 0, offset: 1 },
+      ], { duration: 250, easing: "cubic-bezier(.4,0,.3,1)", fill: "both" })
+      : editor.animate([
+        { transform: "translate3d(0, 0, 0) scale(1)", borderRadius: "11px" },
+        { transform: `translate3d(${dx}px, ${dy}px, 0) scale(${scaleX}, ${scaleY})`, borderRadius: "15px" },
+      ], { duration: 260, easing: "cubic-bezier(.4,0,.3,1)", fill: "both" });
+    const animations = [editorAnimation];
+    if (mobile) {
+      const editorBody = editor.querySelector<HTMLElement>(".card-body");
+      const sourceBody = source.querySelector<HTMLElement>("p");
+      if (editorBody && sourceBody) {
+        const editorBodyRect = editorBody.getBoundingClientRect();
+        const sourceBodyRect = sourceBody.getBoundingClientRect();
+        const editorPaddingLeft = Number.parseFloat(getComputedStyle(editorBody).paddingLeft) || 0;
+        const sourcePaddingLeft = Number.parseFloat(getComputedStyle(sourceBody).paddingLeft) || 0;
+        const correctionX = sourceBodyRect.left + sourcePaddingLeft - (editorBodyRect.left + editorPaddingLeft + dx);
+        animations.push(editorBody.animate([
+          { transform: "translate3d(0, 0, 0)" },
+          { transform: `translate3d(${correctionX}px, 0, 0)` },
+        ], { duration: 250, easing: "cubic-bezier(.4,0,.3,1)", fill: "both" }));
+      }
+      const editorTitle = editor.querySelector<HTMLElement>(".card-title");
+      const sourceTitle = source.querySelector<HTMLElement>("strong");
+      if (editorTitle && sourceTitle) {
+        const editorTitleRect = editorTitle.getBoundingClientRect();
+        const sourceTitleRect = sourceTitle.getBoundingClientRect();
+        const correctionX = sourceTitleRect.left - (editorTitleRect.left + dx);
+        animations.push(editorTitle.animate([
+          { transform: "translate3d(0, 0, 0)" },
+          { transform: `translate3d(${correctionX}px, 0, 0)` },
+        ], { duration: 250, easing: "cubic-bezier(.4,0,.3,1)", fill: "both" }));
+      }
+    }
+    if (!mobile && layer) animations.push(layer.animate([{ backgroundColor: "rgba(2,3,5,.68)" }, { backgroundColor: "rgba(2,3,5,0)" }], { duration: 210, easing: "ease-in", fill: "both" }));
     gridEditorAnimations.current = animations;
     void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
       if (gridEditorAnimations.current !== animations) return;
@@ -1490,7 +1537,7 @@ export default function NotebookApp() {
         setGridEditorCardId(null);
         setGridEditorClosing(false);
       });
-      animations.forEach((animation) => animation.cancel());
+      source.style.removeProperty("opacity");
     });
   }
 
@@ -1723,7 +1770,7 @@ export default function NotebookApp() {
         </div>
       </section>
       {gridEditorCard && <div ref={gridEditorLayer} className="grid-writing-layer" role="presentation" onPointerDown={(event) => { if (event.currentTarget === event.target) closeGridCardEditor(); }}>
-        <article ref={gridEditorElement} className="grid-writing-card" aria-label={`Editing ${gridEditorCard.title || "notecard"}`}>
+        <article ref={gridEditorElement} className={`grid-writing-card ${gridEditorClosing ? "is-closing" : ""}`} aria-label={`Editing ${gridEditorCard.title || "notecard"}`}>
           <div className="card-toolbar"><div /><div className="card-tools">{!gridEditorCard.title && !titleEditors.includes(gridEditorCard.id) && <button aria-label="Add title" onClick={() => addGridCardTitle(gridEditorCard.id)}><Type size={17} /></button>}<button className="card-delete" aria-label="Delete notecard" onClick={() => void deleteCard(gridEditorCard.id)}><Trash2 size={17} /></button></div></div>
           {(gridEditorCard.title || titleEditors.includes(gridEditorCard.id)) && <input className="card-title" aria-label="Notecard title" value={gridEditorCard.title} onChange={(event) => updateCard(gridEditorCard.id, { title: event.target.value })} onBlur={() => { if (!gridEditorCard.title.trim()) setTitleEditors((current) => current.filter((id) => id !== gridEditorCard.id)); }} />}
           <div className="card-body-scroll"><textarea ref={(element) => { if (element) fitCardBody(element); }} className="card-body" aria-label="Notecard text" value={gridEditorCard.content} onInput={(event) => fitCardBody(event.currentTarget)} onChange={(event) => updateCard(gridEditorCard.id, { content: event.target.value })} /></div>
