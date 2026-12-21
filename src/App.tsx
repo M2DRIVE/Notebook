@@ -669,10 +669,9 @@ export default function NotebookApp() {
   }
 
   function startTopicBackSwipe(event: PointerEvent<HTMLElement>) {
-    if (event.pointerType === "mouse" || !window.matchMedia("(max-width: 760px)").matches || writingCardId !== null) return;
+    if (event.pointerType === "mouse" || !window.matchMedia("(max-width: 760px)").matches) return;
     const target = event.target as HTMLElement;
-    if (target.closest(".dialog-backdrop, .notecard-section, .sticky-section, input, textarea")) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
+    if (target.closest(".dialog-backdrop, .note-card, .grid-writing-layer, .notecard-grid-drag-zone, .sticky-drag-zone")) return;
     topicBackGesture.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, startTime: performance.now(), horizontal: false };
     topicBackOffsetRef.current = 0;
   }
@@ -684,11 +683,13 @@ export default function NotebookApp() {
     const dy = event.clientY - gesture.startY;
     if (!gesture.horizontal) {
       if (Math.hypot(dx, dy) < 9) return;
-      if (dx <= 0 || dx < Math.abs(dy) * 1.15) {
+      if (dx <= 0 || dx < Math.abs(dy) * 1.08) {
         topicBackGesture.current = null;
         return;
       }
       gesture.horizontal = true;
+      setReorderSelectionLocked(true);
+      event.currentTarget.setPointerCapture(event.pointerId);
       topicHomeUnderlayRef.current?.classList.remove("is-topic-back-settling", "is-topic-back-leaving");
       topicHomeUnderlayRef.current?.classList.add("is-topic-back-dragging");
     }
@@ -713,9 +714,10 @@ export default function NotebookApp() {
     }
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     topicBackGesture.current = null;
+    if (gesture.horizontal) setReorderSelectionLocked(false);
     const elapsed = Math.max(1, performance.now() - gesture.startTime);
     const velocity = topicBackOffsetRef.current / elapsed;
-    const shouldLeave = gesture.horizontal && (topicBackOffsetRef.current > Math.min(110, window.innerWidth * .28) || velocity > .65);
+    const shouldLeave = gesture.horizontal && (topicBackOffsetRef.current > Math.min(72, window.innerWidth * .18) || velocity > .5);
     if (gesture.horizontal) suppressTopicPageClickUntil.current = Date.now() + 350;
     const homeSurface = topicHomeUnderlayRef.current;
     homeSurface?.classList.remove("is-topic-back-dragging");
@@ -734,6 +736,13 @@ export default function NotebookApp() {
     homeSurface?.style.removeProperty("transform");
     if (topicBackTimer.current) clearTimeout(topicBackTimer.current);
     topicBackTimer.current = setTimeout(() => {
+      const activeElement = document.activeElement;
+      if (activeElement instanceof HTMLElement) activeElement.blur();
+      if (writingTransitionTimer.current) clearTimeout(writingTransitionTimer.current);
+      writingTransitionTimer.current = null;
+      setWritingExpanded(false);
+      setWritingCardId(null);
+      setGridEditorCardId(null);
       setActiveTopicId(null);
       topicBackOffsetRef.current = 0;
       topicBackTimer.current = null;
@@ -747,6 +756,7 @@ export default function NotebookApp() {
       topicBackFrame.current = null;
     }
     topicBackGesture.current = null;
+    setReorderSelectionLocked(false);
     topicHomeUnderlayRef.current?.classList.remove("is-topic-back-dragging");
     topicHomeUnderlayRef.current?.classList.add("is-topic-back-settling");
     topicBackOffsetRef.current = 0;
