@@ -215,7 +215,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .notecard-grid-card { position: relative; aspect-ratio: 3 / 4; min-height: 0; overflow: hidden; border: 1px solid rgba(255,255,255,.14); border-radius: 15px; background: #1b1d21; color: #d1d0ca; cursor: pointer; transition: transform .2s cubic-bezier(.2,.82,.28,1), border-color .2s ease, box-shadow .2s ease, background .2s ease; }
 .notecard-grid-card { display: flex; align-items: stretch; flex-direction: column; padding: 48px 38px 34px; text-align: left; box-shadow: 0 16px 36px rgba(0,0,0,.23); }
 .notecard-grid-card > * { position: relative; z-index: 1; }
-.notecard-grid-card:hover, .notecard-grid-card:focus-visible { z-index: 2; transform: translateY(-5px) scale(1.025); border-color: rgba(255,255,255,.25); box-shadow: 0 24px 52px rgba(0,0,0,.38); }
+.notecard-grid-card:focus-visible { z-index: 2; transform: translateY(-5px) scale(1.025); border-color: rgba(255,255,255,.25); box-shadow: 0 24px 52px rgba(0,0,0,.38); }
+@media (hover: hover) and (pointer: fine) {
+  .notecard-grid-card:hover { z-index: 2; transform: translateY(-5px) scale(1.025); border-color: rgba(255,255,255,.25); box-shadow: 0 24px 52px rgba(0,0,0,.38); }
+}
 .notecard-grid-card.dragging { z-index: 8; opacity: .94; border-color: rgba(255,255,255,.3); box-shadow: 0 24px 60px rgba(0,0,0,.52); will-change: transform; }
 .notecard-grid-card.drag-over { border-color: color-mix(in srgb, var(--topic-color) 55%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--topic-color) 24%, transparent); }
 .notecard-grid-drag-zone { position: absolute !important; z-index: 5 !important; top: 0; right: 48px; left: 0; height: 18px; padding: 0; touch-action: none; border: 0; background: transparent; cursor: grab; }
