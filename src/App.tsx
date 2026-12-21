@@ -21,6 +21,31 @@ const TOPIC_LONG_PRESS_MS = 800;
 const TOPIC_CLICK_GUARD_MS = 200;
 const REORDER_LONG_PRESS_MS = 280;
 
+function preventDragSelection(event: Event) {
+  event.preventDefault();
+}
+
+let dragSelectionLocked = false;
+
+function clearDragSelection() {
+  if (!dragSelectionLocked) return;
+  const selection = window.getSelection();
+  if (selection?.rangeCount) selection.removeAllRanges();
+}
+
+function setReorderSelectionLocked(locked: boolean) {
+  dragSelectionLocked = locked;
+  if (locked) {
+    document.addEventListener("selectstart", preventDragSelection, true);
+    document.addEventListener("selectionchange", clearDragSelection);
+    clearDragSelection();
+    requestAnimationFrame(clearDragSelection);
+  } else {
+    document.removeEventListener("selectstart", preventDragSelection, true);
+    document.removeEventListener("selectionchange", clearDragSelection);
+  }
+}
+
 async function request(action: string, payload: Record<string, unknown> = {}) {
   const response = await fetch("/api/notebook", {
     method: "POST",
@@ -113,6 +138,8 @@ export default function NotebookApp() {
   const stickyElements = useRef(new Map<number, HTMLElement>());
   const stickyPointerDrag = useRef<{ pointerId: number; sourceId: number; targetId: number | null; startX: number; startY: number; active: boolean; timer: ReturnType<typeof setTimeout> | null; element: HTMLElement } | null>(null);
   const gridCardPointerDrag = useRef<{ pointerId: number; sourceId: number; targetId: number | null; startX: number; startY: number; active: boolean; timer: ReturnType<typeof setTimeout> | null; element: HTMLElement } | null>(null);
+  const gridCardDragFrame = useRef<number | null>(null);
+  const gridCardDragPosition = useRef({ x: 0, y: 0 });
   const suppressGridCardOpenUntil = useRef(0);
   const runningCardAnimations = useRef<Animation[]>([]);
   const writingTransitionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -170,11 +197,13 @@ export default function NotebookApp() {
       if (writingTransitionTimer.current) clearTimeout(writingTransitionTimer.current);
       if (topicBackTimer.current) clearTimeout(topicBackTimer.current);
       if (topicBackFrame.current !== null) cancelAnimationFrame(topicBackFrame.current);
+      if (gridCardDragFrame.current !== null) cancelAnimationFrame(gridCardDragFrame.current);
       if (homeScrollTimer.current) clearTimeout(homeScrollTimer.current);
       if (topicTouchMoveBlocker.current) document.removeEventListener("touchmove", topicTouchMoveBlocker.current);
       if (cardTouchMoveBlocker.current) document.removeEventListener("touchmove", cardTouchMoveBlocker.current);
       if (stickyPointerDrag.current?.timer) clearTimeout(stickyPointerDrag.current.timer);
       if (gridCardPointerDrag.current?.timer) clearTimeout(gridCardPointerDrag.current.timer);
+      setReorderSelectionLocked(false);
     };
   }, [load]);
 
@@ -761,6 +790,7 @@ export default function NotebookApp() {
     event.currentTarget.setPointerCapture(event.pointerId);
     const element = stickyElements.current.get(stickyId);
     if (!element) return;
+    setReorderSelectionLocked(true);
     const drag = { pointerId: event.pointerId, sourceId: stickyId, targetId: null as number | null, startX: event.clientX, startY: event.clientY, active: false, timer: null as ReturnType<typeof setTimeout> | null, element };
     const activate = () => {
       if (stickyPointerDrag.current !== drag) return;
@@ -783,6 +813,7 @@ export default function NotebookApp() {
       if (Math.hypot(dx, dy) > 9) {
         if (drag.timer) clearTimeout(drag.timer);
         stickyPointerDrag.current = null;
+        setReorderSelectionLocked(false);
         if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
       }
       return;
@@ -803,6 +834,7 @@ export default function NotebookApp() {
     if (drag.timer) clearTimeout(drag.timer);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     stickyPointerDrag.current = null;
+    setReorderSelectionLocked(false);
     drag.element.classList.remove("dragging");
     drag.element.style.removeProperty("transform");
     const targetId = drag.targetId;
@@ -816,6 +848,7 @@ export default function NotebookApp() {
     if (!drag || drag.pointerId !== event.pointerId) return;
     if (drag.timer) clearTimeout(drag.timer);
     stickyPointerDrag.current = null;
+    setReorderSelectionLocked(false);
     drag.element.classList.remove("dragging");
     drag.element.style.removeProperty("transform");
     setDraggedStickyId(null);
@@ -854,6 +887,7 @@ export default function NotebookApp() {
     event.currentTarget.setPointerCapture(event.pointerId);
     const element = gridCardElements.current.get(cardId);
     if (!element) return;
+    setReorderSelectionLocked(true);
     const drag = { pointerId: event.pointerId, sourceId: cardId, targetId: null as number | null, startX: event.clientX, startY: event.clientY, active: false, timer: null as ReturnType<typeof setTimeout> | null, element };
     const activate = () => {
       if (gridCardPointerDrag.current !== drag) return;
@@ -876,12 +910,21 @@ export default function NotebookApp() {
       if (Math.hypot(dx, dy) > 9) {
         if (drag.timer) clearTimeout(drag.timer);
         gridCardPointerDrag.current = null;
+        setReorderSelectionLocked(false);
         if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
       }
       return;
     }
     event.preventDefault();
-    drag.element.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(1.025)`;
+    gridCardDragPosition.current = { x: dx, y: dy };
+    if (gridCardDragFrame.current === null) {
+      gridCardDragFrame.current = requestAnimationFrame(() => {
+        gridCardDragFrame.current = null;
+        if (gridCardPointerDrag.current !== drag || !drag.active) return;
+        const position = gridCardDragPosition.current;
+        drag.element.style.transform = `translate3d(${position.x}px, ${position.y}px, 0)`;
+      });
+    }
     const target = document.elementsFromPoint(event.clientX, event.clientY)
       .map((element) => element.closest<HTMLElement>(".notecard-grid-card"))
       .find((element) => element && Number(element.dataset.cardId) !== drag.sourceId);
@@ -894,8 +937,11 @@ export default function NotebookApp() {
     const drag = gridCardPointerDrag.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     if (drag.timer) clearTimeout(drag.timer);
+    if (gridCardDragFrame.current !== null) cancelAnimationFrame(gridCardDragFrame.current);
+    gridCardDragFrame.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     gridCardPointerDrag.current = null;
+    setReorderSelectionLocked(false);
     drag.element.classList.remove("dragging");
     drag.element.style.removeProperty("transform");
     const targetId = drag.targetId;
@@ -909,7 +955,10 @@ export default function NotebookApp() {
     const drag = gridCardPointerDrag.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     if (drag.timer) clearTimeout(drag.timer);
+    if (gridCardDragFrame.current !== null) cancelAnimationFrame(gridCardDragFrame.current);
+    gridCardDragFrame.current = null;
     gridCardPointerDrag.current = null;
+    setReorderSelectionLocked(false);
     drag.element.classList.remove("dragging");
     drag.element.style.removeProperty("transform");
     setDraggedGridCardId(null);
@@ -1179,6 +1228,7 @@ export default function NotebookApp() {
         if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
         return;
       }
+      setReorderSelectionLocked(true);
       const body = event.currentTarget.querySelector<HTMLElement>(".card-body-scroll");
       if (body) {
         lockedCardBody.current = {
@@ -1201,6 +1251,7 @@ export default function NotebookApp() {
   function onDragEnd(event: PointerEvent<HTMLElement>) {
     if (!cardDragActive.current) return;
     cardDragActive.current = false;
+    setReorderSelectionLocked(false);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     setDragging(false);
     const currentX = dragXRef.current;
@@ -1228,6 +1279,7 @@ export default function NotebookApp() {
   function onDragCancel(event: PointerEvent<HTMLElement>) {
     if (!cardDragActive.current) return;
     cardDragActive.current = false;
+    setReorderSelectionLocked(false);
     unlockCardScroll();
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     setDragging(false);
