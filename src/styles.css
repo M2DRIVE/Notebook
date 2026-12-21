@@ -10,6 +10,8 @@
 }
 
 * { box-sizing: border-box; }
+body, body * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.card-title, .card-body, .sticky-card textarea { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 html, body, #root {
   width: 100%;
   height: 100%;
