@@ -180,6 +180,9 @@ export default function NotebookApp() {
   } | null>(null);
   const topicTouchMoveBlocker = useRef<((event: TouchEvent) => void) | null>(null);
   const suppressTopicClickUntil = useRef(0);
+  const addPointerGesture = useRef<{ pointerId: number; startX: number; startY: number; moved: boolean; element: HTMLButtonElement } | null>(null);
+  const approvedAddClick = useRef<{ element: HTMLButtonElement; until: number } | null>(null);
+  const blockAddClickUntil = useRef(0);
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
   const load = useCallback(async () => {
@@ -362,6 +365,71 @@ export default function NotebookApp() {
         setError("A change could not be saved. Please try again.");
       }
     }, 550));
+  }
+
+  function beginAddPointer(event: PointerEvent<HTMLButtonElement>) {
+    if (event.pointerType === "mouse") {
+      blockAddClickUntil.current = 0;
+      approvedAddClick.current = null;
+      return;
+    }
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    event.currentTarget.classList.add("touch-pressed");
+    blockAddClickUntil.current = Date.now() + 2000;
+    approvedAddClick.current = null;
+    addPointerGesture.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, moved: false, element: event.currentTarget };
+  }
+
+  function moveAddPointer(event: PointerEvent<HTMLButtonElement>) {
+    const gesture = addPointerGesture.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    if (Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) > 8) gesture.moved = true;
+    const rect = gesture.element.getBoundingClientRect();
+    const inside = event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
+    gesture.element.classList.toggle("touch-pressed", inside);
+  }
+
+  function endAddPointer(event: PointerEvent<HTMLButtonElement>) {
+    const gesture = addPointerGesture.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    const rect = gesture.element.getBoundingClientRect();
+    const releasedInside = event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
+    gesture.element.classList.remove("touch-pressed");
+    if (gesture.element.hasPointerCapture?.(event.pointerId)) gesture.element.releasePointerCapture(event.pointerId);
+    approvedAddClick.current = !gesture.moved && releasedInside ? { element: gesture.element, until: Date.now() + 500 } : null;
+    addPointerGesture.current = null;
+  }
+
+  function cancelAddPointer(event: PointerEvent<HTMLButtonElement>) {
+    const gesture = addPointerGesture.current;
+    if (gesture?.pointerId !== event.pointerId) return;
+    gesture.element.classList.remove("touch-pressed");
+    addPointerGesture.current = null;
+    approvedAddClick.current = null;
+  }
+
+  function runAddClick(event: MouseEvent<HTMLButtonElement>, action: () => void) {
+    if (event.detail === 0) {
+      blockAddClickUntil.current = 0;
+      approvedAddClick.current = null;
+      action();
+      return;
+    }
+    const nativeEvent = event.nativeEvent as globalThis.MouseEvent & { pointerType?: string };
+    const trackedTouchGesture = Date.now() <= blockAddClickUntil.current;
+    const touchGenerated = trackedTouchGesture || nativeEvent.pointerType === "touch" || nativeEvent.pointerType === "pen" || (!nativeEvent.pointerType && window.matchMedia("(pointer: coarse)").matches && event.detail > 0);
+    if (touchGenerated) {
+      const approved = approvedAddClick.current;
+      approvedAddClick.current = null;
+      blockAddClickUntil.current = 0;
+      if (!approved || approved.element !== event.currentTarget || Date.now() > approved.until) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+    }
+    action();
   }
 
   function createTopic() {
@@ -1773,7 +1841,7 @@ export default function NotebookApp() {
                 </button>
               );
             })}
-            <button className="topic-card new-topic-card" onClick={createTopic} aria-label="Create topic"><Plus size={25} /></button>
+            <button className="topic-card new-topic-card" onPointerDown={beginAddPointer} onPointerMove={moveAddPointer} onPointerUp={endAddPointer} onPointerCancel={cancelAddPointer} onClick={(event) => runAddClick(event, createTopic)} aria-label="Create topic"><Plus size={25} /></button>
           </div>
         </section>
         <span className="home-scroll-indicator" aria-hidden="true" />
@@ -1823,7 +1891,7 @@ export default function NotebookApp() {
           {renamingSidebarTopicId === topic.id && <input className="sidebar-rename-input" autoFocus aria-label={`Rename ${topic.name}`} value={sidebarRenameDraft} maxLength={60} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()} onChange={(event) => setSidebarRenameDraft(event.target.value)} onBlur={() => finishSidebarRename(topic)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } else if (event.key === "Escape") { event.preventDefault(); cancelSidebarRename.current = true; event.currentTarget.blur(); } }} />}
           <button className="sidebar-topic-actions" aria-label={`Actions for ${topic.name}`} aria-expanded={sidebarMenu?.topicId === topic.id} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); toggleSidebarTopicMenu(event, topic.id); }}><MoreHorizontal size={17} /></button>
         </div>)}</nav>
-        <button className="sidebar-new" onClick={createTopic} aria-label="Create topic"><Plus size={18} /></button>
+        <button className="sidebar-new" onPointerDown={beginAddPointer} onPointerMove={moveAddPointer} onPointerUp={endAddPointer} onPointerCancel={cancelAddPointer} onClick={(event) => runAddClick(event, createTopic)} aria-label="Create topic"><Plus size={18} /></button>
       </aside>
       {sidebarMenu && sidebarMenuTopic && createPortal(<div className="sidebar-topic-menu" role="menu" style={{ top: sidebarMenu.top, left: sidebarMenu.left, transform: sidebarMenu.opensUp ? "translateY(-100%)" : undefined }}><button role="menuitem" onClick={() => startSidebarRename(sidebarMenuTopic)}><Type size={15} /> Rename</button><button role="menuitem" onClick={() => openTopicColor(sidebarMenuTopic)}><Palette size={15} /> Color</button><button className="danger" role="menuitem" onClick={() => { setSidebarMenu(null); void deleteTopic(sidebarMenuTopic); }}><Trash2 size={15} /> Delete</button></div>, document.body)}
       <section className="workspace-main">
@@ -1834,10 +1902,10 @@ export default function NotebookApp() {
         {error && <div className="error-banner workspace-error">{error}<button onClick={() => setError("")}><X size={16} /></button></div>}
         <div className={`workspace-grid ${writingMode ? "is-writing" : ""}`}>
           {showNotecards && <section className="notecard-section">
-            {topicCards.length > 0 && cardView === "deck" && <button className="section-add notecard-add notecard-add-mobile" onClick={createCard} aria-label="Create notecard"><Plus size={18} /></button>}
+            {topicCards.length > 0 && cardView === "deck" && <button className="section-add notecard-add notecard-add-mobile" onPointerDown={beginAddPointer} onPointerMove={moveAddPointer} onPointerUp={endAddPointer} onPointerCancel={cancelAddPointer} onClick={(event) => runAddClick(event, () => void createCard())} aria-label="Create notecard"><Plus size={18} /></button>}
             {topicCards.length ? (
               cardView === "grid" ? <div className="notecard-grid">
-                {topicCards.map((card, index) => <article ref={(element) => { if (element) gridCardElements.current.set(card.id, element); else gridCardElements.current.delete(card.id); }} data-card-id={card.id} key={card.id} role="button" tabIndex={0} className={`notecard-grid-card ${card.title ? "has-title" : "no-title"} ${index === topicCards.length - 1 ? "is-last" : ""} ${draggedGridCardId === card.id ? "dragging" : ""} ${gridCardDropTarget === card.id ? "drag-over" : ""} ${gridEditorCardId === card.id ? "is-open" : ""} ${createdCardId === card.id ? "just-created" : ""}`} onClick={(event) => { if (Date.now() >= suppressGridCardOpenUntil.current) openGridCard(card.id, index, event.currentTarget); }} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); openGridCard(card.id, index, event.currentTarget); } }} onAnimationEnd={(event) => { if (event.target === event.currentTarget && createdCardId === card.id) setCreatedCardId(null); }} aria-label={`Open notecard ${card.title || index + 1}`}><button className="notecard-grid-drag-zone" aria-label="Rearrange notecard" onClick={(event) => event.stopPropagation()} onPointerDown={(event) => beginGridCardPointerDrag(event, card.id)} onPointerMove={moveGridCardPointerDrag} onPointerUp={endGridCardPointerDrag} onPointerCancel={cancelGridCardPointerDrag} />{card.title && <strong>{card.title}</strong>}<p ref={(element) => { if (element) syncGridCardScrollbar(element); }} onScroll={(event) => syncGridCardScrollbar(event.currentTarget)}>{card.content}</p><span className="grid-card-scrollbar" aria-hidden="true"><span /></span>{index === topicCards.length - 1 && <button className="notecard-grid-inline-add" onClick={(event) => { event.stopPropagation(); void createCard(); }} aria-label="Create notecard"><Plus size={18} /></button>}</article>)}
+                {topicCards.map((card, index) => <article ref={(element) => { if (element) gridCardElements.current.set(card.id, element); else gridCardElements.current.delete(card.id); }} data-card-id={card.id} key={card.id} role="button" tabIndex={0} className={`notecard-grid-card ${card.title ? "has-title" : "no-title"} ${index === topicCards.length - 1 ? "is-last" : ""} ${draggedGridCardId === card.id ? "dragging" : ""} ${gridCardDropTarget === card.id ? "drag-over" : ""} ${gridEditorCardId === card.id ? "is-open" : ""} ${createdCardId === card.id ? "just-created" : ""}`} onClick={(event) => { if (Date.now() >= suppressGridCardOpenUntil.current) openGridCard(card.id, index, event.currentTarget); }} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); openGridCard(card.id, index, event.currentTarget); } }} onAnimationEnd={(event) => { if (event.target === event.currentTarget && createdCardId === card.id) setCreatedCardId(null); }} aria-label={`Open notecard ${card.title || index + 1}`}><button className="notecard-grid-drag-zone" aria-label="Rearrange notecard" onClick={(event) => event.stopPropagation()} onPointerDown={(event) => beginGridCardPointerDrag(event, card.id)} onPointerMove={moveGridCardPointerDrag} onPointerUp={endGridCardPointerDrag} onPointerCancel={cancelGridCardPointerDrag} />{card.title && <strong>{card.title}</strong>}<p ref={(element) => { if (element) syncGridCardScrollbar(element); }} onScroll={(event) => syncGridCardScrollbar(event.currentTarget)}>{card.content}</p><span className="grid-card-scrollbar" aria-hidden="true"><span /></span>{index === topicCards.length - 1 && <button className="notecard-grid-inline-add" onPointerDown={beginAddPointer} onPointerMove={moveAddPointer} onPointerUp={endAddPointer} onPointerCancel={cancelAddPointer} onClick={(event) => { event.stopPropagation(); runAddClick(event, () => void createCard()); }} aria-label="Create notecard"><Plus size={18} /></button>}</article>)}
               </div> : <div className={`deck-wrap ${writingMode ? "is-writing" : ""}`}>
                 <div className={`card-deck ${swipeOut ? "is-swiping" : ""} ${dragging ? "is-dragging" : ""} ${writingMode ? "is-writing" : ""}`} style={{ "--swipe-duration": `${swipeDuration}ms` } as CSSProperties}>
                   {visibleCards.map((card, depth) => (
@@ -1851,14 +1919,14 @@ export default function NotebookApp() {
                     </article>
                   ))}
                 </div>
-                <button className="section-add notecard-add notecard-add-desktop" onClick={createCard} aria-label="Create notecard"><Plus size={18} /></button>
+                <button className="section-add notecard-add notecard-add-desktop" onPointerDown={beginAddPointer} onPointerMove={moveAddPointer} onPointerUp={endAddPointer} onPointerCancel={cancelAddPointer} onClick={(event) => runAddClick(event, () => void createCard())} aria-label="Create notecard"><Plus size={18} /></button>
               </div>
-            ) : <button className="section-empty notecard-empty" onClick={createCard} aria-label="Create notecard"><Plus size={27} /></button>}
+            ) : <button className="section-empty notecard-empty" onPointerDown={beginAddPointer} onPointerMove={moveAddPointer} onPointerUp={endAddPointer} onPointerCancel={cancelAddPointer} onClick={(event) => runAddClick(event, () => void createCard())} aria-label="Create notecard"><Plus size={27} /></button>}
           </section>}
           {showStickies && <section className="sticky-section">
             <div className="sticky-grid">
               {topicStickies.map((note) => <article ref={(element) => { if (element) stickyElements.current.set(note.id, element); else stickyElements.current.delete(note.id); }} data-sticky-id={note.id} className={`sticky-card ${draggedStickyId === note.id ? "dragging" : ""} ${stickyDropTarget === note.id ? "drag-over" : ""}`} key={note.id}><button className="sticky-drag-zone" aria-label="Rearrange sticky note" onPointerDown={(event) => beginStickyPointerDrag(event, note.id)} onPointerMove={moveStickyPointerDrag} onPointerUp={endStickyPointerDrag} onPointerCancel={cancelStickyPointerDrag} /><textarea aria-label="Sticky note" value={note.content} onChange={(event) => updateSticky(note.id, event.target.value)} /><button className="sticky-delete" aria-label="Delete sticky note" onPointerDown={(event) => event.preventDefault()} onClick={() => deleteSticky(note.id)}><Trash2 size={15} /></button></article>)}
-              <button className="add-sticky" onClick={createSticky} aria-label="Create sticky note"><Plus size={23} /></button>
+              <button className="add-sticky" onPointerDown={beginAddPointer} onPointerMove={moveAddPointer} onPointerUp={endAddPointer} onPointerCancel={cancelAddPointer} onClick={(event) => runAddClick(event, () => void createSticky())} aria-label="Create sticky note"><Plus size={23} /></button>
             </div>
           </section>}
         </div>
