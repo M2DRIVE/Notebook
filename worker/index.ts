@@ -1,9 +1,10 @@
 type TopicContentMode = "both" | "cards" | "stickies";
 type TopicCardView = "deck" | "grid";
-type Topic = { id: number; name: string; color: string; contentMode: TopicContentMode; cardView: TopicCardView; sortOrder: number };
+type FolderGroup = { id: number; name: string; sortOrder: number };
+type Topic = { id: number; name: string; color: string; contentMode: TopicContentMode; cardView: TopicCardView; folderId: number | null; sortOrder: number };
 type Sticky = { id: number; topicId: number; content: string; sortOrder: number };
 type NoteCard = { id: number; topicId: number; title: string; content: string; sortOrder: number };
-type NotebookBackup = { topics: Topic[]; stickies: Sticky[]; cards: NoteCard[] };
+type NotebookBackup = { homeName: string; folders: FolderGroup[]; topics: Topic[]; stickies: Sticky[]; cards: NoteCard[] };
 
 export default {
   async fetch(request, env): Promise<Response> {
@@ -23,21 +24,70 @@ export default {
       const body = await request.json() as Record<string, unknown>;
       const action = String(body.action ?? "");
 
+      if (action === "updateHomeName") {
+        await env.DB.prepare(
+          `INSERT INTO notebook_settings (user_id, home_name) VALUES (?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET home_name = excluded.home_name, updated_at = CURRENT_TIMESTAMP`,
+        ).bind(ownerId, clean(body.name, 60) || "Home").run();
+        return json({ ok: true });
+      }
+
+      if (action === "createFolder") {
+        const count = await countRows(env.DB, "folders", ownerId);
+        const folder = await env.DB.prepare(
+          `INSERT INTO folders (user_id, name, sort_order) VALUES (?, ?, ?)
+           RETURNING id, name, sort_order AS sortOrder`,
+        ).bind(ownerId, clean(body.name, 60) || "New folder", count).first<FolderGroup>();
+        return json({ folder });
+      }
+
+      if (action === "updateFolder") {
+        const result = await env.DB.prepare(
+          "UPDATE folders SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
+        ).bind(clean(body.name, 60) || "Untitled folder", numberId(body.id), ownerId).run();
+        if (!result.meta.changes) return json({ error: "Folder not found" }, 404);
+        return json({ ok: true });
+      }
+
+      if (action === "deleteFolder") {
+        const id = numberId(body.id);
+        const result = await env.DB.prepare("DELETE FROM folders WHERE id = ? AND user_id = ?").bind(id, ownerId).run();
+        if (!result.meta.changes) return json({ error: "Folder not found" }, 404);
+        return json({ ok: true });
+      }
+
       if (action === "createTopic") {
-        const count = await countRows(env.DB, "topics", ownerId);
+        const folderId = optionalFolderId(body.folderId);
+        await assertFolderOwner(env.DB, ownerId, folderId);
+        const countRow = folderId === null
+          ? await env.DB.prepare("SELECT COUNT(*) AS count FROM topics WHERE user_id = ? AND folder_id IS NULL").bind(ownerId).first<{ count: number }>()
+          : await env.DB.prepare("SELECT COUNT(*) AS count FROM topics WHERE user_id = ? AND folder_id = ?").bind(ownerId, folderId).first<{ count: number }>();
+        const count = Number(countRow?.count ?? 0);
         const topic = await env.DB.prepare(
-          `INSERT INTO topics (user_id, name, color, sort_order)
-           VALUES (?, ?, ?, ?)
-           RETURNING id, name, color, content_mode AS contentMode, card_view AS cardView, sort_order AS sortOrder`,
-        ).bind(ownerId, clean(body.name, 60) || "New topic", clean(body.color, 16) || "#5b9cf2", count).first<Topic>();
+          `INSERT INTO topics (user_id, name, color, folder_id, sort_order)
+           VALUES (?, ?, ?, ?, ?)
+           RETURNING id, name, color, content_mode AS contentMode, card_view AS cardView, folder_id AS folderId, sort_order AS sortOrder`,
+        ).bind(ownerId, clean(body.name, 60) || "New topic", clean(body.color, 16) || "#5b9cf2", folderId, count).first<Topic>();
         return json({ topic });
       }
 
       if (action === "updateTopic") {
+        const id = numberId(body.id);
+        const folderId = optionalFolderId(body.folderId);
+        await assertFolderOwner(env.DB, ownerId, folderId);
+        const current = await env.DB.prepare("SELECT folder_id AS folderId, sort_order AS sortOrder FROM topics WHERE id = ? AND user_id = ?").bind(id, ownerId).first<{ folderId: number | null; sortOrder: number }>();
+        if (!current) return json({ error: "Topic not found" }, 404);
+        let sortOrder = current.sortOrder;
+        if (current.folderId !== folderId) {
+          const count = folderId === null
+            ? await env.DB.prepare("SELECT COUNT(*) AS count FROM topics WHERE user_id = ? AND folder_id IS NULL").bind(ownerId).first<{ count: number }>()
+            : await env.DB.prepare("SELECT COUNT(*) AS count FROM topics WHERE user_id = ? AND folder_id = ?").bind(ownerId, folderId).first<{ count: number }>();
+          sortOrder = Number(count?.count ?? 0);
+        }
         await env.DB.prepare(
-          `UPDATE topics SET name = ?, color = ?, updated_at = CURRENT_TIMESTAMP
+          `UPDATE topics SET name = ?, color = ?, folder_id = ?, sort_order = ?, updated_at = CURRENT_TIMESTAMP
            WHERE id = ? AND user_id = ?`,
-        ).bind(clean(body.name, 60) || "Untitled topic", clean(body.color, 16) || "#5b9cf2", numberId(body.id), ownerId).run();
+        ).bind(clean(body.name, 60) || "Untitled topic", clean(body.color, 16) || "#5b9cf2", folderId, sortOrder, id, ownerId).run();
         return json({ ok: true });
       }
 
@@ -76,8 +126,11 @@ export default {
       }
 
       if (action === "reorderTopics") {
+        const folderId = optionalFolderId(body.folderId);
         const topicIds = Array.isArray(body.topicIds) ? body.topicIds.map(numberId) : [];
-        const owned = await env.DB.prepare("SELECT id FROM topics WHERE user_id = ? ORDER BY id").bind(ownerId).all<{ id: number }>();
+        const owned = folderId === null
+          ? await env.DB.prepare("SELECT id FROM topics WHERE user_id = ? AND folder_id IS NULL ORDER BY id").bind(ownerId).all<{ id: number }>()
+          : await env.DB.prepare("SELECT id FROM topics WHERE user_id = ? AND folder_id = ? ORDER BY id").bind(ownerId, folderId).all<{ id: number }>();
         const ownedIds = owned.results.map((row) => row.id);
         const requested = [...topicIds].sort((a, b) => a - b);
         if (ownedIds.length !== requested.length || ownedIds.some((id, index) => id !== requested[index])) {
@@ -220,19 +273,23 @@ function authenticatedEmail(request: Request, env: Env) {
 }
 
 async function readNotebook(db: D1Database, ownerId: string): Promise<NotebookBackup> {
-  const [topics, stickies, cards] = await db.batch([
-    db.prepare("SELECT id, name, color, content_mode AS contentMode, card_view AS cardView, sort_order AS sortOrder FROM topics WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
+  const [settings, folders, topics, stickies, cards] = await db.batch([
+    db.prepare("SELECT home_name AS homeName FROM notebook_settings WHERE user_id = ?").bind(ownerId),
+    db.prepare("SELECT id, name, sort_order AS sortOrder FROM folders WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
+    db.prepare("SELECT id, name, color, content_mode AS contentMode, card_view AS cardView, folder_id AS folderId, sort_order AS sortOrder FROM topics WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
     db.prepare("SELECT id, topic_id AS topicId, content, sort_order AS sortOrder FROM stickies WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
     db.prepare("SELECT id, topic_id AS topicId, title, content, sort_order AS sortOrder FROM note_cards WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
   ]);
   return {
+    homeName: (settings.results[0] as { homeName?: string } | undefined)?.homeName || "Home",
+    folders: folders.results as unknown as FolderGroup[],
     topics: topics.results as unknown as Topic[],
     stickies: stickies.results as unknown as Sticky[],
     cards: cards.results as unknown as NoteCard[],
   };
 }
 
-async function countRows(db: D1Database, table: "topics", ownerId: string) {
+async function countRows(db: D1Database, table: "folders", ownerId: string) {
   const row = await db.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE user_id = ?`).bind(ownerId).first<{ count: number }>();
   return Number(row?.count ?? 0);
 }
@@ -244,12 +301,31 @@ async function readTopicContentMode(db: D1Database, ownerId: string, topicId: nu
   return topic?.contentMode ?? null;
 }
 
+async function assertFolderOwner(db: D1Database, ownerId: string, folderId: number | null) {
+  if (folderId === null) return;
+  const folder = await db.prepare("SELECT id FROM folders WHERE id = ? AND user_id = ?").bind(folderId, ownerId).first<{ id: number }>();
+  if (!folder) throw new Error("Folder not found");
+}
+
 async function replaceNotebook(db: D1Database, ownerId: string, backup: NotebookBackup) {
   await db.batch([
     db.prepare("DELETE FROM note_cards WHERE user_id = ?").bind(ownerId),
     db.prepare("DELETE FROM stickies WHERE user_id = ?").bind(ownerId),
     db.prepare("DELETE FROM topics WHERE user_id = ?").bind(ownerId),
+    db.prepare("DELETE FROM folders WHERE user_id = ?").bind(ownerId),
+    db.prepare("DELETE FROM notebook_settings WHERE user_id = ?").bind(ownerId),
   ]);
+
+  await db.prepare("INSERT INTO notebook_settings (user_id, home_name) VALUES (?, ?)")
+    .bind(ownerId, clean(backup.homeName, 60) || "Home").run();
+
+  const folderMap = new Map<number, number>();
+  for (const [index, folder] of backup.folders.entries()) {
+    const created = await db.prepare(
+      "INSERT INTO folders (user_id, name, sort_order) VALUES (?, ?, ?) RETURNING id",
+    ).bind(ownerId, clean(folder.name, 60) || "Untitled folder", safeOrder(folder.sortOrder, index)).first<{ id: number }>();
+    if (created) folderMap.set(folder.id, created.id);
+  }
 
   const topicMap = new Map<number, number>();
   const topicsWithStickyContent = new Set(backup.stickies.filter((sticky) => clean(sticky.content, 10000).trim()).map((sticky) => sticky.topicId));
@@ -261,8 +337,8 @@ async function replaceNotebook(db: D1Database, ownerId: string, backup: Notebook
       ? "both"
       : requestedMode;
     const created = await db.prepare(
-      "INSERT INTO topics (user_id, name, color, content_mode, card_view, sort_order) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
-    ).bind(ownerId, clean(topic.name, 60) || "Untitled topic", clean(topic.color, 16) || "#5b9cf2", contentMode, topicCardView(topic.cardView), safeOrder(topic.sortOrder, index)).first<{ id: number }>();
+      "INSERT INTO topics (user_id, name, color, content_mode, card_view, folder_id, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
+    ).bind(ownerId, clean(topic.name, 60) || "Untitled topic", clean(topic.color, 16) || "#5b9cf2", contentMode, topicCardView(topic.cardView), topic.folderId === null ? null : folderMap.get(topic.folderId) ?? null, safeOrder(topic.sortOrder, index)).first<{ id: number }>();
     if (created) topicMap.set(topic.id, created.id);
   }
 
@@ -294,10 +370,11 @@ function validateBackup(value: unknown): NotebookBackup {
   if (!Array.isArray(source.topics) || !Array.isArray(source.stickies) || !Array.isArray(source.cards)) {
     throw new Error("Backup must contain topics, stickies, and cards");
   }
-  if (source.topics.length > 1000 || source.stickies.length > 10000 || source.cards.length > 10000) {
+  const folders = Array.isArray(source.folders) ? source.folders : [];
+  if (folders.length > 1000 || source.topics.length > 1000 || source.stickies.length > 10000 || source.cards.length > 10000) {
     throw new Error("Backup is too large");
   }
-  return { topics: source.topics, stickies: source.stickies, cards: source.cards };
+  return { homeName: clean(source.homeName, 60) || "Home", folders, topics: source.topics, stickies: source.stickies, cards: source.cards };
 }
 
 function clean(value: unknown, limit: number) {
@@ -316,6 +393,10 @@ function numberId(value: unknown) {
   const number = Number(value);
   if (!Number.isSafeInteger(number) || number < 1) throw new Error("Invalid record id");
   return number;
+}
+
+function optionalFolderId(value: unknown) {
+  return value === null || value === undefined || value === "home" ? null : numberId(value);
 }
 
 function safeOrder(value: unknown, fallback: number) {
