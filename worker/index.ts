@@ -4,7 +4,7 @@ type FolderGroup = { id: number; name: string; sortOrder: number };
 type Topic = { id: number; name: string; color: string; contentMode: TopicContentMode; cardView: TopicCardView; folderId: number | null; sortOrder: number };
 type Sticky = { id: number; topicId: number; content: string; sortOrder: number };
 type NoteCard = { id: number; topicId: number; title: string; content: string; sortOrder: number };
-type NotebookBackup = { homeName: string; homeSortOrder: number; folders: FolderGroup[]; topics: Topic[]; stickies: Sticky[]; cards: NoteCard[] };
+type NotebookBackup = { folderModelVersion: 2; folders: FolderGroup[]; topics: Topic[]; stickies: Sticky[]; cards: NoteCard[] };
 
 export default {
   async fetch(request, env): Promise<Response> {
@@ -18,50 +18,44 @@ export default {
     }
 
     try {
-      if (request.method === "GET") return json(await readNotebook(env.DB, ownerId));
+      if (request.method === "GET") {
+        await initializeFolders(env.DB, ownerId);
+        return json(await readNotebook(env.DB, ownerId));
+      }
       if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
       const body = await request.json() as Record<string, unknown>;
       const action = String(body.action ?? "");
 
-      if (action === "updateHomeName") {
-        await env.DB.prepare(
-          `INSERT INTO notebook_settings (user_id, home_name) VALUES (?, ?)
-           ON CONFLICT(user_id) DO UPDATE SET home_name = excluded.home_name, updated_at = CURRENT_TIMESTAMP`,
-        ).bind(ownerId, clean(body.name, 60) || "Home").run();
-        return json({ ok: true });
-      }
-
       if (action === "createFolder") {
-        const folder = await env.DB.prepare(
-          `INSERT INTO folders (user_id, name, sort_order)
-           SELECT ?, ?, MAX(COALESCE(MAX(sort_order), -1),
-             COALESCE((SELECT home_sort_order FROM notebook_settings WHERE user_id = ?), 0)) + 1
-           FROM folders WHERE user_id = ?
-           RETURNING id, name, sort_order AS sortOrder`,
-        ).bind(ownerId, clean(body.name, 60) || "New folder", ownerId, ownerId).first<FolderGroup>();
-        return json({ folder });
+        await initializeFolders(env.DB, ownerId);
+        const [created] = await env.DB.batch([
+          env.DB.prepare(`INSERT INTO folders (user_id, name, sort_order)
+            SELECT ?, ?, COALESCE(MAX(sort_order), -1) + 1 FROM folders WHERE user_id = ?
+            RETURNING id, name, sort_order AS sortOrder`)
+            .bind(ownerId, clean(body.name, 60) || "New folder", ownerId),
+          env.DB.prepare(`UPDATE topics SET folder_id = (SELECT MAX(id) FROM folders WHERE user_id = ?)
+            WHERE user_id = ? AND folder_id IS NULL`).bind(ownerId, ownerId),
+        ]);
+        return json({ folder: created.results[0] });
       }
 
       if (action === "reorderFolders") {
         if (!Array.isArray(body.folderIds) || !body.folderIds.length ||
-            !body.folderIds.every((id) => typeof id === "number" && Number.isSafeInteger(id) && id >= 0)) {
+            !body.folderIds.every((id) => typeof id === "number" && Number.isSafeInteger(id) && id > 0)) {
           return json({ error: "Invalid folder order" }, 400);
         }
         const folderIds = body.folderIds as number[];
         const requested = new Set(folderIds);
         const { results } = await env.DB.prepare("SELECT id FROM folders WHERE user_id = ?")
           .bind(ownerId).all<{ id: number }>();
-        if (!requested.has(0) || requested.size !== folderIds.length || results.length + 1 !== requested.size ||
+        if (requested.size !== folderIds.length || results.length !== requested.size ||
             results.some(({ id }) => !requested.has(id))) {
           return json({ error: "Invalid folder order" }, 400);
         }
-        await env.DB.batch(folderIds.map((id, index) => id === 0
-          ? env.DB.prepare(`INSERT INTO notebook_settings (user_id, home_sort_order) VALUES (?, ?)
-              ON CONFLICT(user_id) DO UPDATE SET home_sort_order = excluded.home_sort_order, updated_at = CURRENT_TIMESTAMP`)
-            .bind(ownerId, index)
-          : env.DB.prepare("UPDATE folders SET sort_order = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?")
-            .bind(index, id, ownerId)));
+        await env.DB.batch(folderIds.map((id, index) => env.DB.prepare(
+          "UPDATE folders SET sort_order = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
+        ).bind(index, id, ownerId)));
         return json({ ok: true });
       }
 
@@ -75,17 +69,21 @@ export default {
 
       if (action === "deleteFolder") {
         const id = numberId(body.id);
-        const result = await env.DB.prepare("DELETE FROM folders WHERE id = ? AND user_id = ?").bind(id, ownerId).run();
+        const [, result, remaining] = await env.DB.batch<{ id: number }>([
+          env.DB.prepare(`UPDATE topics SET folder_id = (
+              SELECT id FROM folders WHERE user_id = ? AND id <> ? ORDER BY sort_order, id LIMIT 1
+            ) WHERE user_id = ? AND folder_id = ?`).bind(ownerId, id, ownerId, id),
+          env.DB.prepare("DELETE FROM folders WHERE id = ? AND user_id = ?").bind(id, ownerId),
+          env.DB.prepare("SELECT id FROM folders WHERE user_id = ? ORDER BY sort_order, id LIMIT 1").bind(ownerId),
+        ]);
         if (!result.meta.changes) return json({ error: "Folder not found" }, 404);
-        return json({ ok: true });
+        return json({ movedTo: remaining.results[0]?.id ?? null });
       }
 
       if (action === "createTopic") {
-        const folderId = optionalFolderId(body.folderId);
+        const folderId = numberId(body.folderId);
         await assertFolderOwner(env.DB, ownerId, folderId);
-        const countRow = folderId === null
-          ? await env.DB.prepare("SELECT COUNT(*) AS count FROM topics WHERE user_id = ? AND folder_id IS NULL").bind(ownerId).first<{ count: number }>()
-          : await env.DB.prepare("SELECT COUNT(*) AS count FROM topics WHERE user_id = ? AND folder_id = ?").bind(ownerId, folderId).first<{ count: number }>();
+        const countRow = await env.DB.prepare("SELECT COUNT(*) AS count FROM topics WHERE user_id = ? AND folder_id = ?").bind(ownerId, folderId).first<{ count: number }>();
         const count = Number(countRow?.count ?? 0);
         const topic = await env.DB.prepare(
           `INSERT INTO topics (user_id, name, color, folder_id, sort_order)
@@ -296,18 +294,35 @@ function authenticatedEmail(request: Request, env: Env) {
   return assertion && email ? email.trim().toLowerCase() : null;
 }
 
+// An empty legacy Home name records that the account already received its first real folder.
+// Keep that marker after deleting the last folder so Home is never recreated on refresh.
+async function initializeFolders(db: D1Database, ownerId: string) {
+  const settings = await db.prepare("SELECT * FROM notebook_settings WHERE user_id = ?")
+    .bind(ownerId).first<{ home_name: string; home_sort_order?: number }>();
+  if (settings?.home_name === "") return;
+  const homeOrder = settings?.home_sort_order ?? 0;
+  const needsHome = "COALESCE((SELECT home_name FROM notebook_settings WHERE user_id = ?), 'Home') <> ''";
+  await db.batch([
+    db.prepare(`UPDATE folders SET sort_order = sort_order + 1
+      WHERE user_id = ? AND sort_order >= ? AND ${needsHome}`).bind(ownerId, homeOrder, ownerId),
+    db.prepare(`INSERT INTO folders (user_id, name, sort_order) SELECT ?, ?, ? WHERE ${needsHome}`)
+      .bind(ownerId, settings?.home_name || "Home", homeOrder, ownerId),
+    db.prepare(`UPDATE topics SET folder_id = (SELECT MAX(id) FROM folders WHERE user_id = ?)
+      WHERE user_id = ? AND folder_id IS NULL AND ${needsHome}`).bind(ownerId, ownerId, ownerId),
+    db.prepare(`INSERT INTO notebook_settings (user_id, home_name) VALUES (?, '')
+      ON CONFLICT(user_id) DO UPDATE SET home_name = ''`).bind(ownerId),
+  ]);
+}
+
 async function readNotebook(db: D1Database, ownerId: string): Promise<NotebookBackup> {
-  const [settings, folders, topics, stickies, cards] = await db.batch([
-    db.prepare("SELECT home_name AS homeName, home_sort_order AS homeSortOrder FROM notebook_settings WHERE user_id = ?").bind(ownerId),
+  const [folders, topics, stickies, cards] = await db.batch([
     db.prepare("SELECT id, name, sort_order AS sortOrder FROM folders WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
     db.prepare("SELECT id, name, color, content_mode AS contentMode, card_view AS cardView, folder_id AS folderId, sort_order AS sortOrder FROM topics WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
     db.prepare("SELECT id, topic_id AS topicId, content, sort_order AS sortOrder FROM stickies WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
     db.prepare("SELECT id, topic_id AS topicId, title, content, sort_order AS sortOrder FROM note_cards WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
   ]);
-  const preferences = settings.results[0] as { homeName: string; homeSortOrder: number } | undefined;
   return {
-    homeName: preferences?.homeName || "Home",
-    homeSortOrder: preferences?.homeSortOrder ?? 0,
+    folderModelVersion: 2,
     folders: folders.results as unknown as FolderGroup[],
     topics: topics.results as unknown as Topic[],
     stickies: stickies.results as unknown as Sticky[],
@@ -334,11 +349,9 @@ async function replaceNotebook(db: D1Database, ownerId: string, backup: Notebook
     db.prepare("DELETE FROM stickies WHERE user_id = ?").bind(ownerId),
     db.prepare("DELETE FROM topics WHERE user_id = ?").bind(ownerId),
     db.prepare("DELETE FROM folders WHERE user_id = ?").bind(ownerId),
-    db.prepare("DELETE FROM notebook_settings WHERE user_id = ?").bind(ownerId),
+    db.prepare(`INSERT INTO notebook_settings (user_id, home_name) VALUES (?, '')
+      ON CONFLICT(user_id) DO UPDATE SET home_name = ''`).bind(ownerId),
   ]);
-
-  await db.prepare("INSERT INTO notebook_settings (user_id, home_name, home_sort_order) VALUES (?, ?, ?)")
-    .bind(ownerId, backup.homeName, backup.homeSortOrder).run();
 
   const folderMap = new Map<number, number>();
   for (const [index, folder] of backup.folders.entries()) {
@@ -387,7 +400,7 @@ async function runInBatches(db: D1Database, statements: D1PreparedStatement[]) {
 
 function validateBackup(value: unknown): NotebookBackup {
   if (!value || typeof value !== "object") throw new Error("Invalid backup file");
-  const source = value as Partial<NotebookBackup>;
+  const source = value as Partial<NotebookBackup> & { homeName?: string; homeSortOrder?: number };
   if (!Array.isArray(source.topics) || !Array.isArray(source.stickies) || !Array.isArray(source.cards)) {
     throw new Error("Backup must contain topics, stickies, and cards");
   }
@@ -395,7 +408,21 @@ function validateBackup(value: unknown): NotebookBackup {
   if (folders.length > 1000 || source.topics.length > 1000 || source.stickies.length > 10000 || source.cards.length > 10000) {
     throw new Error("Backup is too large");
   }
-  return { homeName: clean(source.homeName, 60) || "Home", homeSortOrder: safeOrder(source.homeSortOrder, 0), folders, topics: source.topics, stickies: source.stickies, cards: source.cards };
+  const imported = { folderModelVersion: 2 as const, folders, topics: source.topics, stickies: source.stickies, cards: source.cards };
+  if (source.folderModelVersion === 2) return imported;
+
+  const homeOrder = safeOrder(source.homeSortOrder, 0);
+  return {
+    ...imported,
+    folders: [
+      { id: 0, name: clean(source.homeName, 60) || "Home", sortOrder: homeOrder },
+      ...folders.map((folder, index) => {
+        const sortOrder = safeOrder(folder.sortOrder, index);
+        return { ...folder, sortOrder: sortOrder < homeOrder ? sortOrder : sortOrder + 1 };
+      }),
+    ],
+    topics: source.topics.map((topic) => ({ ...topic, folderId: topic.folderId ?? 0 })),
+  };
 }
 
 function clean(value: unknown, limit: number) {

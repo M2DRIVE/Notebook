@@ -14,7 +14,7 @@ type FolderGroup = { id: number; name: string; sortOrder: number };
 type Topic = { id: number; name: string; color: string; contentMode: TopicContentMode; cardView: TopicCardView; folderId: number | null; sortOrder: number };
 type Sticky = { id: number; topicId: number; content: string; sortOrder: number };
 type NoteCard = { id: number; topicId: number; title: string; content: string; sortOrder: number };
-type NotebookData = { homeName: string; homeSortOrder: number; folders: FolderGroup[]; topics: Topic[]; stickies: Sticky[]; cards: NoteCard[] };
+type NotebookData = { folders: FolderGroup[]; topics: Topic[]; stickies: Sticky[]; cards: NoteCard[] };
 type TopicDraft = Pick<Topic, "name" | "color" | "folderId">;
 type DeleteTarget = { kind: "folder"; folder: FolderGroup } | { kind: "topic"; topic: Topic } | { kind: "sticky"; id: number } | { kind: "card"; id: number };
 
@@ -106,7 +106,7 @@ function SharpGearIcon({ size = 20 }: { size?: number }) {
 }
 
 export default function NotebookApp() {
-  const [data, setData] = useState<NotebookData>({ homeName: "Home", homeSortOrder: 0, folders: [], topics: [], stickies: [], cards: [] });
+  const [data, setData] = useState<NotebookData>({ folders: [], topics: [], stickies: [], cards: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [activeTopicId, setActiveTopicId] = useState<number | null>(null);
@@ -214,7 +214,8 @@ export default function NotebookApp() {
       if (!response.ok) throw new Error("Your notebook could not be opened.");
       const notebook: NotebookData = await response.json();
       setData(notebook);
-      setSelectedFolderId((folderId) => notebook.folders.some((folder) => folder.id === folderId) ? folderId : null);
+      setSelectedFolderId((folderId) => notebook.folders.some((folder) => folder.id === folderId)
+        ? folderId : notebook.folders[0]?.id ?? null);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Your notebook could not be opened.");
     } finally {
@@ -476,6 +477,7 @@ export default function NotebookApp() {
   }
 
   function createTopic() {
+    if (selectedFolderId === null) return;
     setCreatingTopic({ name: "New topic", color: COLORS[data.topics.length % COLORS.length], folderId: selectedFolderId });
   }
 
@@ -514,11 +516,12 @@ export default function NotebookApp() {
     try {
       if (folderDraft.id === null) {
         const { folder } = await request("createFolder", { name });
-        setData((current) => ({ ...current, folders: [...current.folders, folder] }));
+        setData((current) => ({
+          ...current,
+          folders: [...current.folders, folder],
+          topics: current.topics.map((topic) => topic.folderId === null ? { ...topic, folderId: folder.id } : topic),
+        }));
         setSelectedFolderId(folder.id);
-      } else if (folderDraft.id === 0) {
-        await request("updateHomeName", { name });
-        setData((current) => ({ ...current, homeName: name }));
       } else {
         await request("updateFolder", { id: folderDraft.id, name });
         setData((current) => ({ ...current, folders: current.folders.map((folder) => folder.id === folderDraft.id ? { ...folder, name } : folder) }));
@@ -532,20 +535,18 @@ export default function NotebookApp() {
   }
 
   async function removeFolder(folder: FolderGroup) {
-    await request("deleteFolder", { id: folder.id });
+    const { movedTo } = await request("deleteFolder", { id: folder.id });
     setData((current) => ({
       ...current,
       folders: current.folders.filter((item) => item.id !== folder.id),
-      topics: current.topics.map((topic) => topic.folderId === folder.id ? { ...topic, folderId: null } : topic),
+      topics: current.topics.map((topic) => topic.folderId === folder.id ? { ...topic, folderId: movedTo } : topic),
     }));
-    setSelectedFolderId((folderId) => folderId === folder.id ? null : folderId);
+    setSelectedFolderId((folderId) => folderId === folder.id ? movedTo : folderId);
     setFolderDraft(null);
+    if (movedTo !== null && !data.folders.some(({ id }) => id === movedTo)) void load();
   }
 
-  const folderRows = useMemo(() => [
-    { id: 0, name: data.homeName, sortOrder: data.homeSortOrder ?? 0 },
-    ...data.folders,
-  ].sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id), [data.homeName, data.homeSortOrder, data.folders]);
+  const folderRows = data.folders;
 
   async function reorderFolders(sourceId: number, targetId: number) {
     if (folderOrderSaving.current || sourceId === targetId) return;
@@ -560,8 +561,7 @@ export default function NotebookApp() {
     folderOrderSaving.current = true;
     setData((current) => ({
       ...current,
-      homeSortOrder: ordered.findIndex(({ id }) => id === 0),
-      folders: ordered.flatMap((folder, sortOrder) => folder.id === 0 ? [] : [{ ...folder, sortOrder }]),
+      folders: ordered.map((folder, sortOrder) => ({ ...folder, sortOrder })),
     }));
     try {
       await request("reorderFolders", { folderIds: ordered.map((folder) => folder.id) });
@@ -569,7 +569,6 @@ export default function NotebookApp() {
       const previousOrders = new Map(previous.map((folder) => [folder.id, folder.sortOrder]));
       setData((current) => ({
         ...current,
-        homeSortOrder: previousOrders.get(0) ?? 0,
         folders: current.folders
           .map((folder) => ({ ...folder, sortOrder: previousOrders.get(folder.id) ?? folder.sortOrder }))
           .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id),
@@ -1949,11 +1948,13 @@ export default function NotebookApp() {
   if (loading) return <main className="loading-screen"><NotebookLogo /><p>Opening Notebook…</p></main>;
 
   const selectedFolder = selectedFolderId === null ? null : data.folders.find((folder) => folder.id === selectedFolderId) ?? null;
-  const selectedFolderName = selectedFolder?.name ?? data.homeName;
+  const selectedFolderName = selectedFolder?.name ?? "";
   const renderFolderSwitcher = (placement: "desktop" | "mobile") => (
     <div className={`folder-switcher ${placement}-folder-switcher`}>
-      <button className="folder-trigger" aria-label="Choose folder" aria-haspopup="menu" aria-expanded={folderMenuOpen} onClick={() => setFolderMenuOpen((open) => !open)}><Folder size={18} /><strong>{selectedFolderName}</strong><ChevronDown size={17} className={folderMenuOpen ? "is-open" : ""} /></button>
-      {folderMenuOpen && <div className="folder-dropdown" role="menu"
+      {folderRows.length === 0
+        ? <button className="folder-trigger" onClick={() => setFolderDraft({ id: null, name: "" })}><FolderPlus size={18} /><strong>Add folder</strong></button>
+        : <button className="folder-trigger" aria-label="Choose folder" aria-haspopup="menu" aria-expanded={folderMenuOpen} onClick={() => setFolderMenuOpen((open) => !open)}><Folder size={18} /><strong>{selectedFolderName}</strong><ChevronDown size={17} className={folderMenuOpen ? "is-open" : ""} /></button>}
+      {folderRows.length > 0 && folderMenuOpen && <div className="folder-dropdown" role="menu"
         onPointerDownCapture={() => { suppressFolderClickUntil.current = 0; }}
         onClickCapture={(event) => {
           if (event.detail === 0 || Date.now() >= suppressFolderClickUntil.current) return;
@@ -1962,7 +1963,7 @@ export default function NotebookApp() {
         }}>
         <div className="folder-order-list" role="presentation">
           {folderRows.map((folder, index) => {
-            const selectionId = folder.id || null;
+            const selectionId = folder.id;
             const isSource = folderDrop?.sourceId === folder.id;
             const isTarget = !isSource && folderDrop?.targetId === folder.id;
             return (
@@ -2009,7 +2010,7 @@ export default function NotebookApp() {
         <section className="home-content">
           {error && <div className="error-banner">{error}<button onClick={() => setError("")}><X size={16} /></button></div>}
           {renderFolderSwitcher("mobile")}
-          <div className="topic-grid">
+          {selectedFolder && <div className="topic-grid">
             {folderTopics.map((topic) => {
               return (
                 <button className={`topic-card ${draggedTopicId === topic.id ? "dragging" : ""} ${topicDropTarget === topic.id && draggedTopicId !== topic.id ? "drag-over" : ""}`} data-topic-id={topic.id} draggable key={topic.id} aria-grabbed={draggedTopicId === topic.id} onDragStart={(event) => beginTopicDrag(event, topic.id)} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "move"; }} onDragEnter={(event) => enterTopicDropZone(event, topic.id)} onDrop={(event) => dropTopic(event, topic.id)} onDragEnd={finishTopicDrag} onPointerDown={(event) => beginTopicPointerDrag(event, topic.id)} onPointerMove={moveTopicPointerDrag} onPointerUp={endTopicPointerDrag} onPointerCancel={cancelTopicPointerDrag} onClick={() => openTopic(topic.id)}>
@@ -2020,7 +2021,7 @@ export default function NotebookApp() {
               );
             })}
             <button className="topic-card new-topic-card" onPointerDown={beginAddPointer} onPointerMove={moveAddPointer} onPointerUp={endAddPointer} onPointerCancel={cancelAddPointer} onClick={(event) => runAddClick(event, createTopic)} aria-label="Create topic"><Plus size={25} /></button>
-          </div>
+          </div>}
         </section>
         {folderDrop && createPortal(
           <div className="folder-drag-preview folder-dropdown-choice" aria-hidden="true"
@@ -2123,7 +2124,7 @@ export default function NotebookApp() {
         </article>
       </div>}
       {editingTopic && <TopicDialog topic={editingTopic} onChange={setEditingTopic} onSave={saveTopic} onDelete={deleteTopic} onClose={() => setEditingTopic(null)} />}
-      {topicSettingsOpen && <TopicSettingsPlaceholder cardView={cardView} contentMode={activeTopic.contentMode} folderId={activeTopic.folderId} folders={data.folders} homeName={data.homeName} hasStickyContent={topicStickies.some((sticky) => Boolean(sticky.content.trim()))} hasCardContent={topicCards.some((card) => Boolean(card.title.trim() || card.content.trim()))} onFolderChange={(folderId) => { if (folderId !== activeTopic.folderId) void saveTopic({ ...activeTopic, folderId }); }} onCardViewChange={changeCardView} onContentModeChange={changeTopicContentMode} onClose={() => setTopicSettingsOpen(false)} />}
+      {topicSettingsOpen && <TopicSettingsPlaceholder cardView={cardView} contentMode={activeTopic.contentMode} folderId={activeTopic.folderId} folders={data.folders} hasStickyContent={topicStickies.some((sticky) => Boolean(sticky.content.trim()))} hasCardContent={topicCards.some((card) => Boolean(card.title.trim() || card.content.trim()))} onFolderChange={(folderId) => { if (folderId !== activeTopic.folderId) void saveTopic({ ...activeTopic, folderId }); }} onCardViewChange={changeCardView} onContentModeChange={changeTopicContentMode} onClose={() => setTopicSettingsOpen(false)} />}
       {topicColorDraft !== null && <TopicColorDialog color={topicColorDraft} onChange={setTopicColorDraft} onSave={commitTopicColor} onClose={closeTopicColor} />}
       {creatingTopic && <CreateTopicDialog draft={creatingTopic} pending={creatingTopicPending} onChange={setCreatingTopic} onCreate={confirmCreateTopic} onClose={() => { if (!creatingTopicPending) setCreatingTopic(null); }} />}
       {deleteTarget && <DeleteConfirmationDialog target={deleteTarget} pending={deletePending} onConfirm={confirmDelete} onClose={() => { if (!deletePending) setDeleteTarget(null); }} />}
@@ -2191,9 +2192,9 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-function TopicSettingsPlaceholder({ cardView, contentMode, folderId, folders, homeName, hasStickyContent, hasCardContent, onFolderChange, onCardViewChange, onContentModeChange, onClose }: { cardView: "deck" | "grid"; contentMode: TopicContentMode; folderId: number | null; folders: FolderGroup[]; homeName: string; hasStickyContent: boolean; hasCardContent: boolean; onFolderChange: (folderId: number | null) => void; onCardViewChange: (view: "deck" | "grid") => void; onContentModeChange: (mode: TopicContentMode) => void; onClose: () => void }) {
+function TopicSettingsPlaceholder({ cardView, contentMode, folderId, folders, hasStickyContent, hasCardContent, onFolderChange, onCardViewChange, onContentModeChange, onClose }: { cardView: "deck" | "grid"; contentMode: TopicContentMode; folderId: number | null; folders: FolderGroup[]; hasStickyContent: boolean; hasCardContent: boolean; onFolderChange: (folderId: number | null) => void; onCardViewChange: (view: "deck" | "grid") => void; onContentModeChange: (mode: TopicContentMode) => void; onClose: () => void }) {
   const [folderOpen, setFolderOpen] = useState(false);
-  const folderName = folderId === null ? homeName : folders.find((folder) => folder.id === folderId)?.name ?? homeName;
+  const folderName = folders.find((folder) => folder.id === folderId)?.name ?? "Choose folder";
 
   useEffect(() => {
     if (!folderOpen) return;
@@ -2211,7 +2212,7 @@ function TopicSettingsPlaceholder({ cardView, contentMode, folderId, folders, ho
         <div className="settings-dialog-header"><div><span>Topic</span><h2 id="topic-settings-placeholder-title">Settings</h2></div><button autoFocus className="icon-button" onClick={onClose} onKeyDown={(event) => { if (event.key === "Escape") onClose(); }} aria-label="Close settings"><X size={19} /></button></div>
         <div className="topic-setting-row"><div><strong>Topic content</strong></div><div className="topic-view-options topic-content-options" role="group" aria-label="Topic content"><button className={contentMode === "both" ? "active" : ""} aria-pressed={contentMode === "both"} onClick={() => onContentModeChange("both")}><LayoutGrid size={16} /> Both</button><button className={contentMode === "cards" ? "active" : ""} aria-pressed={contentMode === "cards"} disabled={hasStickyContent && contentMode !== "cards"} onClick={() => onContentModeChange("cards")}><Layers3 size={16} /> Cards</button><button className={contentMode === "stickies" ? "active" : ""} aria-pressed={contentMode === "stickies"} disabled={hasCardContent && contentMode !== "stickies"} onClick={() => onContentModeChange("stickies")}><StickyNote size={16} /> Sticky</button></div></div>
         <div className="topic-setting-row"><div><strong>Notecard layout</strong></div><div className="topic-view-options" role="group" aria-label="Notecard layout"><button className={cardView === "deck" ? "active" : ""} aria-pressed={cardView === "deck"} onClick={() => onCardViewChange("deck")}><Layers3 size={17} /> Swipe</button><button className={cardView === "grid" ? "active" : ""} aria-pressed={cardView === "grid"} onClick={() => onCardViewChange("grid")}><LayoutGrid size={17} /> Grid</button></div></div>
-        <div className="topic-setting-row"><div><strong>Folder</strong></div><div className="topic-folder-picker"><button className="topic-folder-trigger" aria-label="Topic folder" aria-haspopup="menu" aria-expanded={folderOpen} onClick={() => setFolderOpen((open) => !open)}><span>{folderName}</span><ChevronDown size={15} className={folderOpen ? "is-open" : ""} /></button>{folderOpen && <div className="topic-folder-menu" role="menu"><button className={folderId === null ? "active" : ""} role="menuitem" onClick={() => { onFolderChange(null); setFolderOpen(false); }}><span>{homeName}</span>{folderId === null && <Check size={15} />}</button>{folders.map((folder) => <button className={folderId === folder.id ? "active" : ""} key={folder.id} role="menuitem" onClick={() => { onFolderChange(folder.id); setFolderOpen(false); }}><span>{folder.name}</span>{folderId === folder.id && <Check size={15} />}</button>)}</div>}</div></div>
+        <div className="topic-setting-row"><div><strong>Folder</strong></div><div className="topic-folder-picker"><button className="topic-folder-trigger" aria-label="Topic folder" aria-haspopup="menu" aria-expanded={folderOpen} onClick={() => setFolderOpen((open) => !open)}><span>{folderName}</span><ChevronDown size={15} className={folderOpen ? "is-open" : ""} /></button>{folderOpen && <div className="topic-folder-menu" role="menu">{folders.map((folder) => <button className={folderId === folder.id ? "active" : ""} key={folder.id} role="menuitem" onClick={() => { onFolderChange(folder.id); setFolderOpen(false); }}><span>{folder.name}</span>{folderId === folder.id && <Check size={15} />}</button>)}</div>}</div></div>
       </section>
     </div>
   );
