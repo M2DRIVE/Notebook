@@ -22,6 +22,25 @@ const COLORS = ["#f26b5b", "#4ebc8b", "#5b9cf2", "#b783f4", "#e4a958", "#ec7aa9"
 const TOPIC_LONG_PRESS_MS = 800;
 const TOPIC_CLICK_GUARD_MS = 200;
 const REORDER_LONG_PRESS_MS = 280;
+const LAST_FOLDER_STORAGE_KEY = "notebook:last-folder-id";
+
+function readLastFolderId(): number | null {
+  try {
+    const folderId = Number(window.localStorage.getItem(LAST_FOLDER_STORAGE_KEY));
+    return Number.isSafeInteger(folderId) && folderId > 0 ? folderId : null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberFolder(folderId: number | null) {
+  try {
+    if (folderId === null) window.localStorage.removeItem(LAST_FOLDER_STORAGE_KEY);
+    else window.localStorage.setItem(LAST_FOLDER_STORAGE_KEY, String(folderId));
+  } catch {
+    // Folder navigation still works when browser storage is unavailable.
+  }
+}
 
 function preventDragSelection(event: Event) {
   event.preventDefault();
@@ -98,7 +117,7 @@ export default function NotebookApp() {
   const [topicTitleDraft, setTopicTitleDraft] = useState<string | null>(null);
   const [creatingTopic, setCreatingTopic] = useState<TopicDraft | null>(null);
   const [creatingTopicPending, setCreatingTopicPending] = useState(false);
-  const [selectedFolderId, setSelectedFolderId] = useState<number | null>(null);
+  const [selectedFolderId, setSelectedFolderId] = useState(readLastFolderId);
   const [folderMenuOpen, setFolderMenuOpen] = useState(false);
   const [folderDraft, setFolderDraft] = useState<{ id: number | null; name: string } | null>(null);
   const [folderPending, setFolderPending] = useState(false);
@@ -189,13 +208,19 @@ export default function NotebookApp() {
     try {
       const response = await fetch("/api/notebook", { cache: "no-store" });
       if (!response.ok) throw new Error("Your notebook could not be opened.");
-      setData(await response.json());
+      const notebook: NotebookData = await response.json();
+      setData(notebook);
+      setSelectedFolderId((folderId) => notebook.folders.some((folder) => folder.id === folderId) ? folderId : null);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Your notebook could not be opened.");
     } finally {
       setLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (!loading) rememberFolder(selectedFolderId);
+  }, [loading, selectedFolderId]);
 
   useEffect(() => {
     void load();
@@ -495,7 +520,7 @@ export default function NotebookApp() {
       folders: current.folders.filter((item) => item.id !== folder.id),
       topics: current.topics.map((topic) => topic.folderId === folder.id ? { ...topic, folderId: null } : topic),
     }));
-    if (selectedFolderId === folder.id) setSelectedFolderId(null);
+    setSelectedFolderId((folderId) => folderId === folder.id ? null : folderId);
     setFolderDraft(null);
   }
 
