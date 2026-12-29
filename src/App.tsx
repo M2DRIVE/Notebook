@@ -14,7 +14,7 @@ type FolderGroup = { id: number; name: string; sortOrder: number };
 type Topic = { id: number; name: string; color: string; contentMode: TopicContentMode; cardView: TopicCardView; folderId: number | null; sortOrder: number };
 type Sticky = { id: number; topicId: number; content: string; sortOrder: number };
 type NoteCard = { id: number; topicId: number; title: string; content: string; sortOrder: number };
-type NotebookData = { homeName: string; folders: FolderGroup[]; topics: Topic[]; stickies: Sticky[]; cards: NoteCard[] };
+type NotebookData = { homeName: string; homeSortOrder: number; folders: FolderGroup[]; topics: Topic[]; stickies: Sticky[]; cards: NoteCard[] };
 type TopicDraft = Pick<Topic, "name" | "color" | "folderId">;
 type DeleteTarget = { kind: "folder"; folder: FolderGroup } | { kind: "topic"; topic: Topic } | { kind: "sticky"; id: number } | { kind: "card"; id: number };
 
@@ -106,7 +106,7 @@ function SharpGearIcon({ size = 20 }: { size?: number }) {
 }
 
 export default function NotebookApp() {
-  const [data, setData] = useState<NotebookData>({ homeName: "Home", folders: [], topics: [], stickies: [], cards: [] });
+  const [data, setData] = useState<NotebookData>({ homeName: "Home", homeSortOrder: 0, folders: [], topics: [], stickies: [], cards: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [activeTopicId, setActiveTopicId] = useState<number | null>(null);
@@ -119,6 +119,10 @@ export default function NotebookApp() {
   const [creatingTopicPending, setCreatingTopicPending] = useState(false);
   const [selectedFolderId, setSelectedFolderId] = useState(readLastFolderId);
   const [folderMenuOpen, setFolderMenuOpen] = useState(false);
+  const [folderDrop, setFolderDrop] = useState<{ sourceId: number; targetId: number; left: number; top: number; width: number } | null>(null);
+  const folderDrag = useRef<{ pointerId: number; folderId: number; x: number; y: number; rect: DOMRect; active: boolean; timer?: ReturnType<typeof setTimeout> } | null>(null);
+  const folderOrderSaving = useRef(false);
+  const suppressFolderClickUntil = useRef(0);
   const [folderDraft, setFolderDraft] = useState<{ id: number | null; name: string } | null>(null);
   const [folderPending, setFolderPending] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
@@ -353,13 +357,27 @@ export default function NotebookApp() {
   }, [sidebarMenu]);
 
   useEffect(() => {
-    if (!folderMenuOpen) return;
+    if (!folderMenuOpen) {
+      setFolderDrop(null);
+      return;
+    }
     const closeFolderMenu = (event: globalThis.PointerEvent) => {
       if (event.target instanceof Element && event.target.closest(".folder-switcher")) return;
       setFolderMenuOpen(false);
     };
+    const blockScrollWhileDragging = (event: TouchEvent) => {
+      if (folderDrag.current?.active && event.cancelable) event.preventDefault();
+    };
     document.addEventListener("pointerdown", closeFolderMenu);
-    return () => document.removeEventListener("pointerdown", closeFolderMenu);
+    document.addEventListener("touchmove", blockScrollWhileDragging, { passive: false });
+    return () => {
+      const drag = folderDrag.current;
+      clearTimeout(drag?.timer);
+      if (drag?.active) setReorderSelectionLocked(false);
+      folderDrag.current = null;
+      document.removeEventListener("pointerdown", closeFolderMenu);
+      document.removeEventListener("touchmove", blockScrollWhileDragging);
+    };
   }, [folderMenuOpen]);
 
   useEffect(() => {
@@ -522,6 +540,104 @@ export default function NotebookApp() {
     }));
     setSelectedFolderId((folderId) => folderId === folder.id ? null : folderId);
     setFolderDraft(null);
+  }
+
+  const folderRows = useMemo(() => [
+    { id: 0, name: data.homeName, sortOrder: data.homeSortOrder ?? 0 },
+    ...data.folders,
+  ].sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id), [data.homeName, data.homeSortOrder, data.folders]);
+
+  async function reorderFolders(sourceId: number, targetId: number) {
+    if (folderOrderSaving.current || sourceId === targetId) return;
+    const previous = folderRows;
+    const sourceIndex = previous.findIndex((folder) => folder.id === sourceId);
+    const targetIndex = previous.findIndex((folder) => folder.id === targetId);
+    if (sourceIndex < 0 || targetIndex < 0) return;
+
+    const ordered = [...previous];
+    const [moved] = ordered.splice(sourceIndex, 1);
+    ordered.splice(targetIndex, 0, moved);
+    folderOrderSaving.current = true;
+    setData((current) => ({
+      ...current,
+      homeSortOrder: ordered.findIndex(({ id }) => id === 0),
+      folders: ordered.flatMap((folder, sortOrder) => folder.id === 0 ? [] : [{ ...folder, sortOrder }]),
+    }));
+    try {
+      await request("reorderFolders", { folderIds: ordered.map((folder) => folder.id) });
+    } catch {
+      const previousOrders = new Map(previous.map((folder) => [folder.id, folder.sortOrder]));
+      setData((current) => ({
+        ...current,
+        homeSortOrder: previousOrders.get(0) ?? 0,
+        folders: current.folders
+          .map((folder) => ({ ...folder, sortOrder: previousOrders.get(folder.id) ?? folder.sortOrder }))
+          .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id),
+      }));
+      setError("The folder order could not be saved.");
+    } finally {
+      folderOrderSaving.current = false;
+    }
+  }
+
+  function startFolderDrag(event: PointerEvent<HTMLDivElement>, folderId: number) {
+    if (event.button !== 0 || !event.isPrimary || folderOrderSaving.current || folderRows.length < 2) return;
+    if (!(event.target instanceof Element) || event.target.closest(".folder-dropdown-actions")) return;
+    const row = event.currentTarget;
+    const drag = { pointerId: event.pointerId, folderId, x: event.clientX, y: event.clientY, rect: row.getBoundingClientRect(), active: false, timer: undefined as ReturnType<typeof setTimeout> | undefined };
+    folderDrag.current = drag;
+    if (event.pointerType !== "mouse") {
+      drag.timer = setTimeout(() => {
+        if (folderDrag.current !== drag || !row.isConnected) return;
+        activateFolderDrag(row, drag);
+        navigator.vibrate?.(18);
+      }, REORDER_LONG_PRESS_MS);
+    }
+  }
+
+  function activateFolderDrag(row: HTMLDivElement, drag: NonNullable<typeof folderDrag.current>) {
+    row.setPointerCapture(drag.pointerId);
+    drag.active = true;
+    setReorderSelectionLocked(true);
+    setFolderDrop({ sourceId: drag.folderId, targetId: drag.folderId, left: drag.rect.left, top: drag.rect.top, width: drag.rect.width });
+  }
+
+  function folderAtPointer(event: PointerEvent<HTMLDivElement>) {
+    const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-folder-order-id]");
+    return row && event.currentTarget.parentElement?.contains(row) ? Number(row.dataset.folderOrderId) : null;
+  }
+
+  function moveFolderDrag(event: PointerEvent<HTMLDivElement>) {
+    const drag = folderDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!drag.active) {
+      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return;
+      if (event.pointerType !== "mouse") {
+        clearTimeout(drag.timer);
+        folderDrag.current = null;
+        return;
+      }
+      activateFolderDrag(event.currentTarget, drag);
+    }
+    const targetId = folderAtPointer(event);
+    setFolderDrop({
+      sourceId: drag.folderId, targetId: targetId ?? drag.folderId, width: drag.rect.width,
+      left: drag.rect.left + event.clientX - drag.x, top: drag.rect.top + event.clientY - drag.y,
+    });
+  }
+
+  function finishFolderDrag(event: PointerEvent<HTMLDivElement>) {
+    const drag = folderDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    clearTimeout(drag.timer);
+    folderDrag.current = null;
+    setFolderDrop(null);
+    if (!drag.active) return;
+    setReorderSelectionLocked(false);
+    suppressFolderClickUntil.current = Date.now() + TOPIC_CLICK_GUARD_MS;
+    if (event.type !== "pointerup") return;
+    const targetId = folderAtPointer(event);
+    if (targetId !== null) void reorderFolders(drag.folderId, targetId);
   }
 
   function deleteFolder(folder: FolderGroup) {
@@ -1837,9 +1953,46 @@ export default function NotebookApp() {
   const renderFolderSwitcher = (placement: "desktop" | "mobile") => (
     <div className={`folder-switcher ${placement}-folder-switcher`}>
       <button className="folder-trigger" aria-label="Choose folder" aria-haspopup="menu" aria-expanded={folderMenuOpen} onClick={() => setFolderMenuOpen((open) => !open)}><Folder size={18} /><strong>{selectedFolderName}</strong><ChevronDown size={17} className={folderMenuOpen ? "is-open" : ""} /></button>
-      {folderMenuOpen && <div className="folder-dropdown" role="menu">
-        <div className={`folder-dropdown-row ${selectedFolderId === null ? "active" : ""}`}><button className="folder-dropdown-choice" role="menuitem" onClick={() => { setSelectedFolderId(null); setFolderMenuOpen(false); }}><span>{data.homeName}</span>{selectedFolderId === null && <Check size={16} />}</button><button className="folder-dropdown-actions" aria-label={`Rename ${data.homeName}`} title="Rename folder" onClick={() => { setFolderMenuOpen(false); setFolderDraft({ id: 0, name: data.homeName }); }}><MoreHorizontal size={17} /></button></div>
-        {data.folders.map((folder) => <div className={`folder-dropdown-row ${selectedFolderId === folder.id ? "active" : ""}`} key={folder.id}><button className="folder-dropdown-choice" role="menuitem" onClick={() => { setSelectedFolderId(folder.id); setFolderMenuOpen(false); }}><span>{folder.name}</span>{selectedFolderId === folder.id && <Check size={16} />}</button><button className="folder-dropdown-actions" aria-label={`Rename ${folder.name}`} title="Rename folder" onClick={() => { setFolderMenuOpen(false); setFolderDraft({ id: folder.id, name: folder.name }); }}><MoreHorizontal size={17} /></button></div>)}
+      {folderMenuOpen && <div className="folder-dropdown" role="menu"
+        onPointerDownCapture={() => { suppressFolderClickUntil.current = 0; }}
+        onClickCapture={(event) => {
+          if (event.detail === 0 || Date.now() >= suppressFolderClickUntil.current) return;
+          event.preventDefault();
+          event.stopPropagation();
+        }}>
+        <div className="folder-order-list" role="presentation">
+          {folderRows.map((folder, index) => {
+            const selectionId = folder.id || null;
+            const isSource = folderDrop?.sourceId === folder.id;
+            const isTarget = !isSource && folderDrop?.targetId === folder.id;
+            return (
+              <div key={folder.id} data-folder-order-id={folder.id}
+                className={`folder-dropdown-row ${selectedFolderId === selectionId ? "active" : ""} ${isSource ? "is-dragging" : ""} ${isTarget ? "drag-over" : ""}`}
+                onPointerDown={(event) => startFolderDrag(event, folder.id)}
+                onPointerMove={moveFolderDrag}
+                onPointerUp={finishFolderDrag}
+                onPointerCancel={finishFolderDrag}
+                onLostPointerCapture={(event) => { if (event.target === event.currentTarget) finishFolderDrag(event); }}
+                onPointerLeave={(event) => { if (!folderDrag.current?.active && event.pointerType === "mouse") finishFolderDrag(event); }}>
+                <button className="folder-dropdown-choice" role="menuitem"
+                  aria-keyshortcuts={folderRows.length > 1 ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
+                  onKeyDown={(event) => {
+                    if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+                    event.preventDefault();
+                    const neighbor = folderRows[index + (event.key === "ArrowUp" ? -1 : 1)];
+                    if (neighbor) void reorderFolders(folder.id, neighbor.id);
+                  }}
+                  onClick={() => { setSelectedFolderId(selectionId); setFolderMenuOpen(false); }}>
+                  <span>{folder.name}</span>{selectedFolderId === selectionId && <Check size={16} />}
+                </button>
+                <button className="folder-dropdown-actions" aria-label={`Rename ${folder.name}`} title="Rename folder"
+                  onClick={() => { setFolderMenuOpen(false); setFolderDraft({ id: folder.id, name: folder.name }); }}>
+                  <MoreHorizontal size={17} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
         <button className="folder-dropdown-new" role="menuitem" onClick={() => { setFolderMenuOpen(false); setFolderDraft({ id: null, name: "" }); }}><FolderPlus size={17} /> New folder</button>
       </div>}
     </div>
@@ -1869,6 +2022,12 @@ export default function NotebookApp() {
             <button className="topic-card new-topic-card" onPointerDown={beginAddPointer} onPointerMove={moveAddPointer} onPointerUp={endAddPointer} onPointerCancel={cancelAddPointer} onClick={(event) => runAddClick(event, createTopic)} aria-label="Create topic"><Plus size={25} /></button>
           </div>
         </section>
+        {folderDrop && createPortal(
+          <div className="folder-drag-preview folder-dropdown-choice" aria-hidden="true"
+            style={{ left: folderDrop.left, top: folderDrop.top, width: folderDrop.width }}>
+            <span>{folderRows.find(({ id }) => id === folderDrop.sourceId)?.name}</span>
+          </div>, document.body,
+        )}
         <span className="home-scroll-indicator" aria-hidden="true" />
         {editingTopic && <TopicDialog topic={editingTopic} onChange={setEditingTopic} onSave={saveTopic} onDelete={deleteTopic} onClose={() => setEditingTopic(null)} />}
         {creatingTopic && <CreateTopicDialog draft={creatingTopic} pending={creatingTopicPending} onChange={setCreatingTopic} onCreate={confirmCreateTopic} onClose={() => { if (!creatingTopicPending) setCreatingTopic(null); }} />}

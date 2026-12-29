@@ -63,6 +63,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .folder-trigger strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .96rem; font-weight: 640; letter-spacing: -.01em; }
 .folder-dropdown { position: absolute; z-index: 40; top: calc(100% + 8px); right: 0; left: 0; padding: 6px; overflow: hidden; border: 1px solid rgba(255,255,255,.14); border-radius: 13px; background: #171a1f; box-shadow: 0 22px 55px rgba(0,0,0,.55); }
 .folder-dropdown-row { position: relative; display: flex; align-items: center; border-radius: 8px; }
+.folder-order-list { max-height: min(45dvh, 360px); overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+.folder-order-list .folder-dropdown-choice { cursor: grab; touch-action: pan-y; }
+.folder-order-list .folder-dropdown-row.is-dragging { opacity: .35; }
+.folder-order-list .folder-dropdown-row.drag-over { background: rgba(255,255,255,.09); box-shadow: inset 0 0 0 1px rgba(255,255,255,.3); }
+.folder-order-list .folder-dropdown-row.drag-over .folder-dropdown-choice { background: transparent; color: white; }
+.folder-drag-preview.folder-dropdown-choice { position: fixed; z-index: 100; pointer-events: none; transform: translateY(-3px) scale(1.025); border: 1px solid rgba(255,255,255,.28); background: #22262e; color: white; box-shadow: 0 12px 28px rgba(0,0,0,.48); }
 .folder-dropdown-choice, .folder-dropdown-new { width: 100%; height: 42px; display: flex; align-items: center; gap: 10px; padding: 0 11px; border: 0; border-radius: 8px; background: transparent; color: #b9bec6; font-size: .88rem; text-align: left; cursor: pointer; }
 .folder-dropdown-choice { justify-content: flex-start; }
 .folder-dropdown-choice span { min-width: 0; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

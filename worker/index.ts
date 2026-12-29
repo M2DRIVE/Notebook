@@ -4,7 +4,7 @@ type FolderGroup = { id: number; name: string; sortOrder: number };
 type Topic = { id: number; name: string; color: string; contentMode: TopicContentMode; cardView: TopicCardView; folderId: number | null; sortOrder: number };
 type Sticky = { id: number; topicId: number; content: string; sortOrder: number };
 type NoteCard = { id: number; topicId: number; title: string; content: string; sortOrder: number };
-type NotebookBackup = { homeName: string; folders: FolderGroup[]; topics: Topic[]; stickies: Sticky[]; cards: NoteCard[] };
+type NotebookBackup = { homeName: string; homeSortOrder: number; folders: FolderGroup[]; topics: Topic[]; stickies: Sticky[]; cards: NoteCard[] };
 
 export default {
   async fetch(request, env): Promise<Response> {
@@ -33,12 +33,36 @@ export default {
       }
 
       if (action === "createFolder") {
-        const count = await countRows(env.DB, "folders", ownerId);
         const folder = await env.DB.prepare(
-          `INSERT INTO folders (user_id, name, sort_order) VALUES (?, ?, ?)
+          `INSERT INTO folders (user_id, name, sort_order)
+           SELECT ?, ?, MAX(COALESCE(MAX(sort_order), -1),
+             COALESCE((SELECT home_sort_order FROM notebook_settings WHERE user_id = ?), 0)) + 1
+           FROM folders WHERE user_id = ?
            RETURNING id, name, sort_order AS sortOrder`,
-        ).bind(ownerId, clean(body.name, 60) || "New folder", count).first<FolderGroup>();
+        ).bind(ownerId, clean(body.name, 60) || "New folder", ownerId, ownerId).first<FolderGroup>();
         return json({ folder });
+      }
+
+      if (action === "reorderFolders") {
+        if (!Array.isArray(body.folderIds) || !body.folderIds.length ||
+            !body.folderIds.every((id) => typeof id === "number" && Number.isSafeInteger(id) && id >= 0)) {
+          return json({ error: "Invalid folder order" }, 400);
+        }
+        const folderIds = body.folderIds as number[];
+        const requested = new Set(folderIds);
+        const { results } = await env.DB.prepare("SELECT id FROM folders WHERE user_id = ?")
+          .bind(ownerId).all<{ id: number }>();
+        if (!requested.has(0) || requested.size !== folderIds.length || results.length + 1 !== requested.size ||
+            results.some(({ id }) => !requested.has(id))) {
+          return json({ error: "Invalid folder order" }, 400);
+        }
+        await env.DB.batch(folderIds.map((id, index) => id === 0
+          ? env.DB.prepare(`INSERT INTO notebook_settings (user_id, home_sort_order) VALUES (?, ?)
+              ON CONFLICT(user_id) DO UPDATE SET home_sort_order = excluded.home_sort_order, updated_at = CURRENT_TIMESTAMP`)
+            .bind(ownerId, index)
+          : env.DB.prepare("UPDATE folders SET sort_order = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?")
+            .bind(index, id, ownerId)));
+        return json({ ok: true });
       }
 
       if (action === "updateFolder") {
@@ -274,24 +298,21 @@ function authenticatedEmail(request: Request, env: Env) {
 
 async function readNotebook(db: D1Database, ownerId: string): Promise<NotebookBackup> {
   const [settings, folders, topics, stickies, cards] = await db.batch([
-    db.prepare("SELECT home_name AS homeName FROM notebook_settings WHERE user_id = ?").bind(ownerId),
+    db.prepare("SELECT home_name AS homeName, home_sort_order AS homeSortOrder FROM notebook_settings WHERE user_id = ?").bind(ownerId),
     db.prepare("SELECT id, name, sort_order AS sortOrder FROM folders WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
     db.prepare("SELECT id, name, color, content_mode AS contentMode, card_view AS cardView, folder_id AS folderId, sort_order AS sortOrder FROM topics WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
     db.prepare("SELECT id, topic_id AS topicId, content, sort_order AS sortOrder FROM stickies WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
     db.prepare("SELECT id, topic_id AS topicId, title, content, sort_order AS sortOrder FROM note_cards WHERE user_id = ? ORDER BY sort_order, id").bind(ownerId),
   ]);
+  const preferences = settings.results[0] as { homeName: string; homeSortOrder: number } | undefined;
   return {
-    homeName: (settings.results[0] as { homeName?: string } | undefined)?.homeName || "Home",
+    homeName: preferences?.homeName || "Home",
+    homeSortOrder: preferences?.homeSortOrder ?? 0,
     folders: folders.results as unknown as FolderGroup[],
     topics: topics.results as unknown as Topic[],
     stickies: stickies.results as unknown as Sticky[],
     cards: cards.results as unknown as NoteCard[],
   };
-}
-
-async function countRows(db: D1Database, table: "folders", ownerId: string) {
-  const row = await db.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE user_id = ?`).bind(ownerId).first<{ count: number }>();
-  return Number(row?.count ?? 0);
 }
 
 async function readTopicContentMode(db: D1Database, ownerId: string, topicId: number) {
@@ -316,8 +337,8 @@ async function replaceNotebook(db: D1Database, ownerId: string, backup: Notebook
     db.prepare("DELETE FROM notebook_settings WHERE user_id = ?").bind(ownerId),
   ]);
 
-  await db.prepare("INSERT INTO notebook_settings (user_id, home_name) VALUES (?, ?)")
-    .bind(ownerId, clean(backup.homeName, 60) || "Home").run();
+  await db.prepare("INSERT INTO notebook_settings (user_id, home_name, home_sort_order) VALUES (?, ?, ?)")
+    .bind(ownerId, backup.homeName, backup.homeSortOrder).run();
 
   const folderMap = new Map<number, number>();
   for (const [index, folder] of backup.folders.entries()) {
@@ -374,7 +395,7 @@ function validateBackup(value: unknown): NotebookBackup {
   if (folders.length > 1000 || source.topics.length > 1000 || source.stickies.length > 10000 || source.cards.length > 10000) {
     throw new Error("Backup is too large");
   }
-  return { homeName: clean(source.homeName, 60) || "Home", folders, topics: source.topics, stickies: source.stickies, cards: source.cards };
+  return { homeName: clean(source.homeName, 60) || "Home", homeSortOrder: safeOrder(source.homeSortOrder, 0), folders, topics: source.topics, stickies: source.stickies, cards: source.cards };
 }
 
 function clean(value: unknown, limit: number) {
